@@ -202,7 +202,7 @@ static inline void spi_cdns_cs_control(const struct device *dev, bool on)
 {
 	struct spi_cdns_data *data = dev->data;
 
-	if (IS_ENABLED(CONFIG_SPI_SLAVE) && spi_context_is_slave(&data->ctx)) {
+	if (IS_ENABLED(CONFIG_SPI_PERIPHERAL) && spi_context_is_slave(&data->ctx)) {
 		/* Skip slave select assert/de-assert in slave mode */
 		return;
 	}
@@ -430,7 +430,7 @@ static int spi_cdns_configure(const struct device *dev, const struct spi_config 
 		return -ENOTSUP;
 	}
 
-	if ((config->operation & SPI_OP_MODE_SLAVE) && !IS_ENABLED(CONFIG_SPI_SLAVE)) {
+	if ((config->operation & SPI_OP_MODE_SLAVE) && !IS_ENABLED(CONFIG_SPI_PERIPHERAL)) {
 		LOG_ERR("Kconfig for enable SPI in slave mode is not enabled");
 		return -ENOTSUP;
 	}
@@ -714,11 +714,11 @@ static int spi_cdns_transceive(const struct device *dev, const struct spi_config
 		pm_device_busy_clear(dev);
 	}
 
-#ifdef CONFIG_SPI_SLAVE
+#ifdef CONFIG_SPI_PERIPHERAL
 	if (spi_context_is_slave(&data->ctx) && !ret) {
 		ret = data->ctx.recv_frames;
 	}
-#endif /* CONFIG_SPI_SLAVE */
+#endif /* CONFIG_SPI_PERIPHERAL */
 
 out:
 	spi_context_release(&data->ctx, ret);

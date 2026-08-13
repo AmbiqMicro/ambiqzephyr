@@ -424,11 +424,11 @@ end_transceive:
 #endif  /* #if (defined(CONFIG_SPI_RENESAS_RZ_RSPI_INTERRUPT) */
 	/* || defined(CONFIG_SPI_RENESAS_RZ_RSPI_DMAC)) */
 
-#ifdef CONFIG_SPI_SLAVE
+#ifdef CONFIG_SPI_PERIPHERAL
 	if (spi_context_is_slave(spi_ctx) && !ret) {
 		ret = spi_ctx->recv_frames;
 	}
-#endif /* CONFIG_SPI_SLAVE */
+#endif /* CONFIG_SPI_PERIPHERAL */
 
 	spi_context_cs_control(spi_ctx, false);
 

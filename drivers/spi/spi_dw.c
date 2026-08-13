@@ -43,7 +43,7 @@ LOG_MODULE_REGISTER(spi_dw);
 
 static inline bool spi_dw_is_slave(struct spi_dw_data *spi)
 {
-	return (IS_ENABLED(CONFIG_SPI_SLAVE) &&
+	return (IS_ENABLED(CONFIG_SPI_PERIPHERAL) &&
 		spi_context_is_slave(&spi->ctx));
 }
 
@@ -455,11 +455,11 @@ static int transceive(const struct device *dev,
 
 	ret = spi_context_wait_for_completion(&spi->ctx);
 
-#ifdef CONFIG_SPI_SLAVE
+#ifdef CONFIG_SPI_PERIPHERAL
 	if (spi_context_is_slave(&spi->ctx) && !ret) {
 		ret = spi->ctx.recv_frames;
 	}
-#endif /* CONFIG_SPI_SLAVE */
+#endif /* CONFIG_SPI_PERIPHERAL */
 
 out:
 	spi_context_release(&spi->ctx, ret);

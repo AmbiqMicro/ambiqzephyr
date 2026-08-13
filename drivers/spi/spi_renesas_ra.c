@@ -443,11 +443,11 @@ static int transceive(const struct device *dev, const struct spi_config *config,
 	spi_context_cs_control(&data->ctx, false);
 	spi_context_complete(&data->ctx, dev, 0);
 #endif
-#ifdef CONFIG_SPI_SLAVE
+#ifdef CONFIG_SPI_PERIPHERAL
 	if (spi_context_is_slave(&data->ctx) && !ret) {
 		ret = data->ctx.recv_frames;
 	}
-#endif /* CONFIG_SPI_SLAVE */
+#endif /* CONFIG_SPI_PERIPHERAL */
 
 end:
 	spi_context_release(&data->ctx, ret);
@@ -603,7 +603,7 @@ static void ra_spi_retransmit(struct ra_spi_data *data)
 
 static void ra_spi_rxi_isr(const struct device *dev)
 {
-#ifndef CONFIG_SPI_SLAVE
+#ifndef CONFIG_SPI_PERIPHERAL
 	ARG_UNUSED(dev);
 	spi_rxi_isr();
 #else

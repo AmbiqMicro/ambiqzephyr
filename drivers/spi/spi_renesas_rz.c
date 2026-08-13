@@ -389,11 +389,11 @@ end_transceive:
 
 #endif /* CONFIG_SPI_RENESAS_RZ_INTERRUPT */
 
-#ifdef CONFIG_SPI_SLAVE
+#ifdef CONFIG_SPI_PERIPHERAL
 	if (spi_context_is_slave(spi_ctx) && !ret) {
 		ret = spi_ctx->recv_frames;
 	}
-#endif /* CONFIG_SPI_SLAVE */
+#endif /* CONFIG_SPI_PERIPHERAL */
 
 	spi_context_cs_control(spi_ctx, false);
 
@@ -569,7 +569,7 @@ static void spi_rz_retransmit(struct spi_rz_data *data)
 
 static void spi_rz_rxi_isr(const struct device *dev)
 {
-#ifndef CONFIG_SPI_SLAVE
+#ifndef CONFIG_SPI_PERIPHERAL
 	ARG_UNUSED(dev);
 	spi_rxi_isr();
 #else

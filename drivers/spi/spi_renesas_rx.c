@@ -528,11 +528,11 @@ static int transceive(const struct device *dev, const struct spi_config *spi_cfg
 	/* Disable the SPI Transfer. */
 	data->preg->SPCR.BIT.SPE = 0;
 
-#ifdef CONFIG_SPI_SLAVE
+#ifdef CONFIG_SPI_PERIPHERAL
 	if (spi_context_is_slave(&data->ctx) && !ret) {
 		ret = data->ctx.recv_frames;
 	}
-#endif /* CONFIG_SPI_SLAVE */
+#endif /* CONFIG_SPI_PERIPHERAL */
 #endif /* CONFIG_SPI_RENESAS_RX_INTERRUPT */
 
 end:

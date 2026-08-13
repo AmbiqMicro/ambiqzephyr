@@ -302,7 +302,7 @@ static int spi_nxp_s32_configure(const struct device *dev,
 		return -ENOTSUP;
 	}
 
-	if (slave_mode && !IS_ENABLED(CONFIG_SPI_SLAVE)) {
+	if (slave_mode && !IS_ENABLED(CONFIG_SPI_PERIPHERAL)) {
 		LOG_ERR("Kconfig for enable SPI in slave mode is not enabled");
 		return -ENOTSUP;
 	}
@@ -447,11 +447,11 @@ static int transceive(const struct device *dev,
 
 	spi_context_cs_control(context, false);
 
-#ifdef CONFIG_SPI_SLAVE
+#ifdef CONFIG_SPI_PERIPHERAL
 	if (spi_context_is_slave(context) && !ret) {
 		ret = data->ctx.recv_frames;
 	}
-#endif /* CONFIG_SPI_SLAVE */
+#endif /* CONFIG_SPI_PERIPHERAL */
 #endif /* CONFIG_NXP_S32_SPI_INTERRUPT */
 
 	spi_context_release(context, ret);
@@ -619,7 +619,7 @@ static DEVICE_API(spi, spi_nxp_s32_driver_api) = {
 #define SPI_NXP_S32_NUM_CS(n)		DT_INST_PROP(n, num_cs)
 #define SPI_NXP_S32_IS_MASTER(n)	!DT_INST_PROP(n, slave)
 
-#ifdef CONFIG_SPI_SLAVE
+#ifdef CONFIG_SPI_PERIPHERAL
 #define SPI_NXP_S32_SET_SLAVE(n)	.SlaveMode = DT_INST_PROP(n, slave),
 #else
 #define SPI_NXP_S32_SET_SLAVE(n)

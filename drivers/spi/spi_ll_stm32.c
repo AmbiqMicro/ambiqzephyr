@@ -568,9 +568,9 @@ static void spi_stm32_iodev_msg_start(const struct device *dev, struct spi_confi
 
 	data->ctx.sync_status = 0;
 
-#ifdef CONFIG_SPI_SLAVE
+#ifdef CONFIG_SPI_PERIPHERAL
 	ctx->recv_frames = 0;
-#endif /* CONFIG_SPI_SLAVE */
+#endif /* CONFIG_SPI_PERIPHERAL */
 
 #if DT_HAS_COMPAT_STATUS_OKAY(st_stm32h7_spi)
 	const struct spi_stm32_config *cfg = dev->config;
@@ -1203,11 +1203,11 @@ static int transceive(const struct device *dev,
 
 	spi_stm32_complete(dev, ret);
 
-#ifdef CONFIG_SPI_SLAVE
+#ifdef CONFIG_SPI_PERIPHERAL
 	if (spi_context_is_slave(&data->ctx) && ret == 0) {
 		ret = data->ctx.recv_frames;
 	}
-#endif /* CONFIG_SPI_SLAVE */
+#endif /* CONFIG_SPI_PERIPHERAL */
 
 #endif /* CONFIG_SPI_STM32_INTERRUPT */
 
@@ -1231,7 +1231,7 @@ static int wait_dma_rx_tx_done(const struct device *dev)
 	 * In slave mode we do not know when the transaction will start. Hence,
 	 * it doesn't make sense to have timeout in this case.
 	 */
-	if (IS_ENABLED(CONFIG_SPI_SLAVE) && spi_context_is_slave(&data->ctx)) {
+	if (IS_ENABLED(CONFIG_SPI_PERIPHERAL) && spi_context_is_slave(&data->ctx)) {
 		timeout = K_FOREVER;
 	} else {
 		timeout = K_MSEC(1000);
@@ -1498,11 +1498,11 @@ static int transceive_dma(const struct device *dev,
 		LOG_DBG("Tx dma_stop failed with error %d", err);
 	}
 
-#ifdef CONFIG_SPI_SLAVE
+#ifdef CONFIG_SPI_PERIPHERAL
 	if (spi_context_is_slave(&data->ctx) && ret == 0) {
 		ret = data->ctx.recv_frames;
 	}
-#endif /* CONFIG_SPI_SLAVE */
+#endif /* CONFIG_SPI_PERIPHERAL */
 
 end:
 	spi_context_release(&data->ctx, ret);

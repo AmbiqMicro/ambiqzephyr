@@ -205,7 +205,7 @@ static int omap_mcspi_configure(const struct device *dev, const struct spi_confi
 		return -ENOTSUP;
 	}
 
-	if (is_peripheral && !IS_ENABLED(CONFIG_SPI_SLAVE)) {
+	if (is_peripheral && !IS_ENABLED(CONFIG_SPI_PERIPHERAL)) {
 		LOG_ERR("Kconfig for SPI slave mode is not enabled");
 		return -ENOTSUP;
 	}
