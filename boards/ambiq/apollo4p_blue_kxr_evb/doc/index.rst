@@ -100,3 +100,18 @@ overnight release build set. Paths are relative to the zephyr repository.
 * ``tests/kernel/workq/work``
 * ``tests/lib/heap``
 * ``tests/subsys/logging/log_api``
+
+.. _Apollo4 Blue Plus Website:
+   https://ambiq.com/apollo4-blue-plus/
+
+.. _Apollo4 Blue Plus Datasheet:
+   https://contentportal.ambiq.com/documents/20123/388410/Apollo4-Blue-Plus-SoC-Datasheet.pdf
+
+.. _Apollo4 Blue Plus KXR EVB Website:
+   https://www.ambiq.top/en/apollo4-blue-plus-kxr-soc-eval-board
+
+.. _SEGGER J-Link software:
+   https://www.segger.com/downloads/jlink
+
+.. _pylink:
+   https://github.com/Square/pylink

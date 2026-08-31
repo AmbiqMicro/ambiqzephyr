@@ -1,3 +1,5 @@
+:orphan:
+
 How to Run Zephyr Bluetooth Samples
 ###################################
 

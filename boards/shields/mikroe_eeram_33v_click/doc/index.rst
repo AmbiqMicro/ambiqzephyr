@@ -23,7 +23,7 @@ This shield can only be used with a board that provides a mikroBUS |trade|
 socket and defines a ``mikrobus_i2c`` node label for the mikroBUS |trade| I2C
 interface (see :ref:`shields` for more details).
 
-For Ambiq boards, use the :ref:`ambiq_mikrobus_i2c` adapter shield to provide
+For Ambiq boards, use the ``ambiq_mikrobus_i2c`` adapter shield to provide
 the required ``mikrobus_i2c`` alias.
 
 Programming

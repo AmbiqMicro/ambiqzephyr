@@ -7,7 +7,6 @@ tests:
       - apollo330mP_evb
       - apollo510b_evb
       - apollo510dL_evb
-      - apollo510L_eb
     tags:
       - bluetooth
       - uart

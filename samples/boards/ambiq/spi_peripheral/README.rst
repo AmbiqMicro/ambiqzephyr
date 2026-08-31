@@ -24,21 +24,6 @@ Set ``CONFIG_SAMPLE_SPI_RECEIVE_ONLY=y`` to run reception-only checks.
 Simultaneous IOM full-duplex transfers use the controller driver's blocking
 path. Successful execution prints ``SPI peripheral sample passed``.
 
-On Apollo510 EB, the default overlay uses legacy IOS with synchronous transfers.
-For the onboard IOM0-to-IOSFD loopback, use IOX mode3 and select an overlay:
-
-* ``apollo510_eb_iosfd0.overlay``: IOSFD0 independent RX and TX.
-* ``apollo510_eb_iosfd1.overlay``: IOSFD1 independent RX and TX.
-* ``apollo510_eb_iosfd_full_duplex.overlay``: paired full duplex.
-
-For example:
-
-.. zephyr-app-commands::
-   :zephyr-app: samples/boards/ambiq/spi_peripheral
-   :board: apollo510_eb
-   :gen-args: -DDTC_OVERLAY_FILE=boards/apollo510_eb_iosfd0.overlay
-   :goals: build flash
-
 The default EVB overlays pair IOSFD0 (TX) and IOSFD1 (RX):
 
 * ``apollo510_evb.overlay``: paired full duplex.

@@ -139,3 +139,9 @@ overnight release build set. Paths are relative to the zephyr repository.
 * ``tests/subsys/sd/mmc``
 * ``tests/subsys/sd/sdio``
 * ``tests/subsys/settings/retention``
+
+.. _SEGGER J-Link software:
+   https://www.segger.com/downloads/jlink
+
+.. _pylink:
+   https://github.com/Square/pylink

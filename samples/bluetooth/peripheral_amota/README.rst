@@ -26,10 +26,12 @@ This application can be built and executed as follows:
 .. zephyr-app-commands::
    :zephyr-app: samples/bluetooth/peripheral_amota
    :board: apollo510dL_evb
+   :goals: build
 
 .. zephyr-app-commands::
    :zephyr-app: samples/bluetooth/peripheral_amota
    :board: apollo330mP_evb
+   :goals: build
 
 Sample Output
 =============

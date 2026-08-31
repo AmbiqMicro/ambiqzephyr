@@ -27,13 +27,8 @@ Console stays on the board default UART. DTM HCI uses a second UART:
 +------------------+---------------------------+------------------+
 | apollo510dL_evb  | UART1 TX 110 / RX 111     | UART0 TX 14/15   |
 +------------------+---------------------------+------------------+
-| apollo510L_eb    | UART1 TX 18 / RX 19       | UART0 TX 92/93   |
-+------------------+---------------------------+------------------+
 | apollo510b_evb   | UART0 TX 0 / RX 2         | UART1 TX 12/14   |
 +------------------+---------------------------+------------------+
-
-On ``apollo510L_eb``, SDIO is disabled in the overlay so pins 18/19 are free
-(they are otherwise SDIF CD/WP GPIOs).
 
 On ``apollo510b_evb``, UART0 uses the BSP HDR_UART0 pins (TX 0 / RX 2).
 Console stays on the COM UART1 (TX 12 / RX 14).
@@ -41,8 +36,7 @@ Console stays on the COM UART1 (TX 12 / RX 14).
 Requirements
 ************
 
-* ``apollo330mP_evb``, ``apollo510dL_evb``, ``apollo510L_eb``, or
-  ``apollo510b_evb``
+* ``apollo330mP_evb``, ``apollo510dL_evb`` or ``apollo510b_evb``
 * BLE controller firmware / EM9305 as for other Ambiq HCI apps on that board
 * External DTM / HCI tool attached to the DTM UART at 115200 8N1
 

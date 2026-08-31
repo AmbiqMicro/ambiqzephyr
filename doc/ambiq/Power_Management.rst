@@ -1,3 +1,5 @@
+:orphan:
+
 Power Management
 ################
 
