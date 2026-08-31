@@ -14,7 +14,6 @@ tests:
     platform_allow:
       - apollo510_evb
       - apollo510b_evb
-      - apollo510L_eb
       - apollo330mP_evb
     harness: console
     harness_config:

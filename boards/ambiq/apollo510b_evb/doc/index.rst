@@ -1,6 +1,6 @@
-.. zephyr:board:: apollo510_evb
+.. zephyr:board:: apollo510b_evb
 
-Apollo510 EVB is a board by Ambiq featuring their ultra-low power Apollo510 SoC.
+Apollo510B EVB is a board by Ambiq featuring their ultra-low power Apollo510B SoC.
 
 Hardware
 ********
@@ -13,7 +13,7 @@ Hardware
 - 256 kB Instruction Tightly Coupled RAM (ITCM)
 - 512 kB Data Tightly Coupled RAM (DTCM)
 
-For more information about the Apollo510 SoC and Apollo510 EVB board:
+For more information about the Apollo510B SoC and Apollo510B EVB board:
 
 - `Apollo510 Website`_
 - `Apollo510 Datasheet`_
@@ -38,7 +38,7 @@ Build the Zephyr kernel and application, then flash it to the device:
 
 .. zephyr-app-commands::
    :zephyr-app: samples/hello_world
-   :board: apollo510_evb
+   :board: apollo510b_evb
    :goals: flash
 
 .. note::
@@ -142,3 +142,18 @@ overnight release build set. Paths are relative to the zephyr repository.
 * ``tests/subsys/mem_mgmt/mem_attr_heap``
 * ``tests/subsys/sd/mmc``
 * ``tests/subsys/settings/retention``
+
+.. _Apollo510 Website:
+   https://ambiq.com/apollo510/
+
+.. _Apollo510 Datasheet:
+   https://contentportal.ambiq.com/documents/20123/2877485/Apollo510-SoC-Datasheet.pdf
+
+.. _Apollo510 EVB Website:
+   For more information, please reach out to Sales and FAE.
+
+.. _SEGGER J-Link software:
+   https://www.segger.com/downloads/jlink
+
+.. _pylink:
+   https://github.com/Square/pylink

@@ -154,3 +154,18 @@ overnight release build set. Paths are relative to the zephyr repository.
 * ``tests/subsys/pm/power_wakeup_timer``
 * ``tests/subsys/sd/mmc``
 * ``tests/subsys/settings/retention``
+
+.. _Apollo510 Website:
+   https://ambiq.com/apollo510/
+
+.. _Apollo510 Datasheet:
+   https://contentportal.ambiq.com/documents/20123/2877485/Apollo510-SoC-Datasheet.pdf
+
+.. _Apollo510 EVB Website:
+   For more information, please reach out to Sales and FAE.
+
+.. _SEGGER J-Link software:
+   https://www.segger.com/downloads/jlink
+
+.. _pylink:
+   https://github.com/Square/pylink

@@ -96,3 +96,18 @@ overnight release build set. Paths are relative to the zephyr repository.
 * ``tests/kernel/workq/work``
 * ``tests/lib/heap``
 * ``tests/subsys/logging/log_api``
+
+.. _Apollo3 Blue Website:
+   https://ambiq.com/apollo3-blue/
+
+.. _Apollo3 Blue Datasheet:
+   https://contentportal.ambiq.com/documents/20123/388390/Apollo3-Blue-SoC-Datasheet.pdf
+
+.. _Apollo3 Blue EVB Website:
+   https://www.ambiq.top/en/apollo3-blue-soc-eval-board
+
+.. _SEGGER J-Link software:
+   https://www.segger.com/downloads/jlink
+
+.. _pylink:
+   https://github.com/Square/pylink

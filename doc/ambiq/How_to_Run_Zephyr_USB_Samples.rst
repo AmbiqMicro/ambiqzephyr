@@ -1,3 +1,5 @@
+:orphan:
+
 USB Samples Documentation
 =========================
 

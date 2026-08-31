@@ -1,3 +1,5 @@
+:orphan:
+
 .. _mcuboot_guide:
 
 MCUboot Guide
