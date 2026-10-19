@@ -21,6 +21,8 @@
 #ifndef INCLUDE_ZEPHYR_DRIVERS_FLASH_MCHP_NVMCTRL_G1_H_
 #define INCLUDE_ZEPHYR_DRIVERS_FLASH_MCHP_NVMCTRL_G1_H_
 
+#include <zephyr/drivers/flash.h>
+
 /**
  * @brief Extended flash operation codes for MCHP flash controller.
  *
@@ -30,7 +32,7 @@
  */
 typedef enum {
 	/* Erase the user row in flash memory. */
-	FLASH_EX_OP_USER_ROW_ERASE,
+	FLASH_EX_OP_USER_ROW_ERASE = FLASH_EX_OP_VENDOR_BASE,
 
 	/* Write data to the user row in flash memory. */
 	FLASH_EX_OP_USER_ROW_WRITE,

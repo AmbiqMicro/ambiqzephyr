@@ -141,9 +141,19 @@ static inline int z_vrfy_flash_ex_op(const struct device *dev, uint16_t code,
 
 	/*
 	 * If the code is a vendor code, then ex_op function have to perform
-	 * verification. Zephyr codes should be verified here, but currently
-	 * there are no Zephyr extended codes yet.
+	 * verification. Zephyr codes are verified here.
 	 */
+	switch (code) {
+	case FLASH_EX_OP_IS_BAD_BLOCK:
+		K_OOPS(K_SYSCALL_MEMORY_READ((const void *)in, sizeof(off_t)));
+		K_OOPS(K_SYSCALL_MEMORY_WRITE(out, sizeof(enum flash_block_status)));
+		break;
+	case FLASH_EX_OP_MARK_BAD_BLOCK:
+		K_OOPS(K_SYSCALL_MEMORY_READ((const void *)in, sizeof(off_t)));
+		break;
+	default:
+		break;
+	}
 
 	return z_impl_flash_ex_op(dev, code, in, out);
 }
