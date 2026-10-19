@@ -1,0 +1,14 @@
+/*
+ * Copyright (c) 2026, Ambiq Micro Inc. <www.ambiq.com>
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+&gpio96_119 {
+	mikroe-flash-5-click-hold-hog {
+		gpio-hog;
+		gpios = <12 GPIO_ACTIVE_HIGH>;
+		output-high;
+		line-name = "HOLD#";
+	};
+};
