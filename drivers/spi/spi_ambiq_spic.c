@@ -38,6 +38,7 @@ struct spi_ambiq_config {
 	int size;
 	int inst_idx;
 	uint32_t clock_freq;
+	uint32_t pm_autosuspend_delay_ms;
 	const struct pinctrl_dev_config *pcfg;
 	void (*irq_config_func)(void);
 };
@@ -419,6 +420,7 @@ static int spi_ambiq_transceive(const struct device *dev, const struct spi_confi
 				const struct spi_buf_set *tx_bufs,
 				const struct spi_buf_set *rx_bufs)
 {
+	const struct spi_ambiq_config *cfg = dev->config;
 	struct spi_ambiq_data *data = dev->data;
 	int ret = 0;
 
@@ -448,7 +450,11 @@ static int spi_ambiq_transceive(const struct device *dev, const struct spi_confi
 xfer_end:
 	spi_ambiq_pm_policy_state_lock_put(dev);
 
-	(void)pm_device_runtime_put(dev);
+	if (IS_ENABLED(CONFIG_PM_DEVICE_RUNTIME_ASYNC) && (cfg->pm_autosuspend_delay_ms > 0)) {
+		(void)pm_device_runtime_put_async(dev, K_MSEC(cfg->pm_autosuspend_delay_ms));
+	} else {
+		(void)pm_device_runtime_put(dev);
+	}
 
 	spi_context_release(&data->ctx, ret);
 
@@ -655,6 +661,7 @@ static int spi_ambiq_pm_action(const struct device *dev, enum pm_device_action a
 		.inst_idx =                                                                        \
 			(DT_REG_ADDR(DT_INST_PARENT(n)) - IOM0_BASE) / (IOM1_BASE - IOM0_BASE),    \
 		.clock_freq = DT_INST_PROP(n, clock_frequency),                                    \
+		.pm_autosuspend_delay_ms = DT_INST_PROP(n, pm_autosuspend_delay_ms),               \
 		.pcfg = PINCTRL_DT_INST_DEV_CONFIG_GET(n),                                         \
 		.irq_config_func = spi_irq_config_func_##n};                                       \
 	PM_DEVICE_DT_INST_DEFINE(n, spi_ambiq_pm_action);                                          \

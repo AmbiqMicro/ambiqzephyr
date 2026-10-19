@@ -6,3 +6,11 @@ description: Ambiq SPI
 compatible: "ambiq,spi"
 
 include: [spi-controller.yaml, pinctrl-device.yaml]
+
+properties:
+  pm-autosuspend-delay-ms:
+    type: int
+    default: 0
+    description: |
+      Delay in milliseconds before runtime PM suspends the IOM after a
+      transfer. 0 suspends synchronously at the end of every transfer.
