@@ -1,0 +1,24 @@
+sample:
+  name: Flash 5 Click SPI NAND Sample
+tests:
+  sample.boards.ambiq.flash_5_click:
+    tags:
+      - drivers
+      - flash
+    platform_allow:
+      - apollo330mP_evb
+      - apollo510_evb
+      - apollo510b_evb
+      - apollo510dL_evb
+    integration_platforms:
+      - apollo510_evb
+    extra_args: SHIELD="ambiq_mikrobus_spi;mikroe_flash_5_click"
+    depends_on:
+      - spi
+    filter: dt_compat_enabled("jedec,spi-nand")
+    harness: console
+    harness_config:
+      fixture: flash_5_click
+      type: one_line
+      regex:
+        - "Flash 5 Click Read PASSED"

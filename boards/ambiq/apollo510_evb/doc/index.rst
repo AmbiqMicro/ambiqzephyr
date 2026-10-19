@@ -71,6 +71,7 @@ overnight release build set. Paths are relative to the zephyr repository.
 * ``samples/benchmarks/coremark``
 * ``samples/boards/ambiq/cc312_root_kdf``
 * ``samples/boards/ambiq/dram_click`` (``-- -DSHIELD="ambiq_mikrobus_spi mikroe_dram_click"``)
+* ``samples/boards/ambiq/flash_5_click`` (``-- -DSHIELD="ambiq_mikrobus_spi mikroe_flash_5_click"``)
 * ``samples/cpp/hello_world``
 * ``samples/drivers/adc/adc_dt``
 * ``samples/drivers/audio/amic``
