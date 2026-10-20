@@ -3,10 +3,10 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  *
- * apollo510dL_evb: i2c0 on IOM0 already defined; add mikrobus_i2c label
- * and enable.
+ * apollo510dL_evb: Click Board I2C socket is wired to IOM2.
+ * SCL=GP25 (M2SCL), SDA=GP26 (M2SDA).
  */
 
-mikrobus_i2c: &i2c0 {
+mikrobus_i2c: &i2c2 {
 	status = "okay";
 };
