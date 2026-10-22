@@ -61,10 +61,8 @@
 
 / {
 	chosen {
-		/delete-property/ zephyr,console;
-		/delete-property/ zephyr,uart-mcumgr;
-		/delete-property/ zephyr,shell-uart;
-		/delete-property/ zephyr,uart-pipe;
+		zephyr,console = &uart0;
+		zephyr,shell-uart = &uart0;
 		/delete-property/ zephyr,crc;
 	};
 
@@ -82,7 +80,8 @@
 };
 
 &uart0 {
-	status = "disabled";
+	status = "okay";
+	current-speed = <115200>;
 };
 
 &wdt0 {

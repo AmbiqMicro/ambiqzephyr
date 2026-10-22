@@ -15,3 +15,10 @@ tests:
       - i2c
       - crc
       - crypto
+    harness: console
+    harness_config:
+      type: multi_line
+      ordered: true
+      regex:
+        - "=== PM Peripheral Demo ==="
+        - "BLE: advertising as"
