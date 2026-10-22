@@ -1,0 +1,39 @@
+name: Ambiq feature request
+description: Something you need on an Ambiq board that isn't there yet.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What you need
+      description: The feature, driver, board support or sample you're missing.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why you need it
+      description: What you're trying to build, and what's blocking you today.
+    validations:
+      required: true
+  - type: dropdown
+    id: boards
+    attributes:
+      label: Board
+      multiple: true
+      options:
+        - apollo2_evb
+        - apollo3_evb
+        - apollo3p_evb
+        - apollo4p_evb
+        - apollo4p_blue_kxr_evb
+        - apollo510_evb
+        - apollo510b_evb
+        - apollo510dL_evb
+        - apollo330mP_evb
+        - Other or custom board
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: Links, AmbiqSuite examples that already do it, deadlines.

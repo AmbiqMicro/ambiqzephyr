@@ -1,0 +1,65 @@
+name: Ambiq bug report
+description: Something doesn't work on an Ambiq board.
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what-happens
+    attributes:
+      label: What happens
+      description: What goes wrong? Keep it short.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce
+      description: The sample or test, the build command, and what you do on the board.
+      placeholder: |
+        west build -b apollo510_evb samples/hello_world
+        west flash
+        Power cycle the board, then ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: dropdown
+    id: boards
+    attributes:
+      label: Board
+      multiple: true
+      options:
+        - apollo2_evb
+        - apollo3_evb
+        - apollo3p_evb
+        - apollo4p_evb
+        - apollo4p_blue_kxr_evb
+        - apollo510_evb
+        - apollo510b_evb
+        - apollo510dL_evb
+        - apollo330mP_evb
+        - Other or custom board
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Branch or release
+      description: A release tag, or a branch and commit.
+      placeholder: v4.3.0-ambiq.v1.1.0, or ambiq-stable at 5c45770b
+    validations:
+      required: true
+  - type: input
+    id: last-good
+    attributes:
+      label: Last version that worked
+      description: Leave empty if you don't know or it never worked.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Console output or build errors. Paste as text, not screenshots.
+      render: shell
