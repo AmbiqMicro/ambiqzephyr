@@ -22,6 +22,8 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/logging/log_ctrl.h>
 #include <zephyr/pm/device.h>
+#include <zephyr/sys/libc-hooks.h>
+#include <zephyr/sys/printk-hooks.h>
 
 LOG_MODULE_REGISTER(nemagfx_power_watchface, LOG_LEVEL_INF);
 
@@ -33,7 +35,7 @@ LOG_MODULE_REGISTER(nemagfx_power_watchface, LOG_LEVEL_INF);
  * Set to 0 to keep UART console for debug (raises VDD_MCU current).
  * Matches i2s_power_example / pm measurement practice.
  */
-#define SHUTDOWN_CONSOLE_FOR_POWER_MEAS 0
+#define SHUTDOWN_CONSOLE_FOR_POWER_MEAS 1
 
 K_THREAD_STACK_DEFINE(render_stack, RENDER_STACK_SIZE);
 K_THREAD_STACK_DEFINE(display_stack, DISPLAY_STACK_SIZE);
@@ -45,6 +47,16 @@ K_SEM_DEFINE(g_sem_display_start, 0, 1);
 K_SEM_DEFINE(g_sem_display_end, 0, 1);
 
 #if SHUTDOWN_CONSOLE_FOR_POWER_MEAS
+/*
+ * After UART is suspended, uart_ambiq poll_out busy-waits forever on TXFF.
+ * Drop printk/stdout so nothing touches the powered-down UART.
+ */
+static int console_out_drop(int c)
+{
+	ARG_UNUSED(c);
+	return c;
+}
+
 static void shutdown_console_for_power_meas(void)
 {
 	const struct device *cons = DEVICE_DT_GET(DT_CHOSEN(zephyr_console));
@@ -53,13 +65,24 @@ static void shutdown_console_for_power_meas(void)
 
 	printk("Shutting down console for power measurement\n");
 
-	(void)log_process();
+	/* Drain deferred log before disabling the backend / suspending UART. */
+	while (log_data_pending()) {
+		(void)log_process();
+	}
 	k_msleep(CONSOLE_DRAIN_MS);
 
-	backend = log_backend_get_by_name("uart");
+	/*
+	 * LOG_BACKEND_DEFINE(log_backend_uart, ...) — name is "log_backend_uart",
+	 * not "uart". Leaving the backend active after suspend lets the logging
+	 * thread spin in uart_poll_out and starve display/render.
+	 */
+	backend = log_backend_get_by_name("log_backend_uart");
 	if (backend != NULL) {
 		log_backend_disable(backend);
 	}
+
+	__printk_hook_install(console_out_drop);
+	__stdout_hook_install(console_out_drop);
 
 	if (!device_is_ready(cons)) {
 		return;
