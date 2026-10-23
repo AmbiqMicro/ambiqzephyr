@@ -6,3 +6,19 @@ tests:
     filter: dt_alias_exists("dmic-dev")
     integration_platforms:
       - mimxrt595_evk/mimxrt595s/cm33
+  drivers.audio.dmic_api.ambiq_dmic_click:
+    depends_on: dmic
+    tags:
+      - dmic
+      - shield
+    harness: ztest
+    platform_allow:
+      - apollo330mP_evb
+      - apollo510_evb
+      - apollo510b_evb
+      - apollo510dL_evb
+    integration_platforms:
+      - apollo510_evb
+    extra_args: SHIELD="ambiq_mikrobus_pdm;ambiq_dmic_click"
+    harness_config:
+      fixture: dmic_click
