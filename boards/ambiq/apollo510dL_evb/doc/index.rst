@@ -68,7 +68,7 @@ overnight release build set. Paths are relative to the zephyr repository.
 * ``samples/boards/ambiq/pm_peripheral_demo``
 * ``samples/cpp/hello_world``
 * ``samples/drivers/adc/adc_dt``
-* ``samples/drivers/audio/dmic``
+* ``samples/drivers/audio/dmic`` (``-- -DSHIELD=ambiq_mikrobus_pdm,ambiq_dmic_click``)
 * ``samples/drivers/counter/alarm``
 * ``samples/drivers/crc``
 * ``samples/drivers/crypto`` (``-- -DCONFIG_NOCACHE_MEMORY=y``)
@@ -108,7 +108,7 @@ overnight release build set. Paths are relative to the zephyr repository.
 * ``tests/crypto/mbedtls_psa``
 * ``tests/crypto/secp256r1`` (``-- -DEXTRA_CONF_FILE=p256-m_raw.conf``)
 * ``tests/drivers/adc/adc_api``
-* ``tests/drivers/audio/dmic_api``
+* ``tests/drivers/audio/dmic_api`` (``-- -DSHIELD=ambiq_mikrobus_pdm,ambiq_dmic_click``)
 * ``tests/drivers/counter/counter_basic_api``
 * ``tests/drivers/entropy/api``
 * ``tests/drivers/flash/common``
