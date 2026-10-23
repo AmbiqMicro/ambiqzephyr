@@ -1,0 +1,22 @@
+sample:
+  name: NemaGFX Power Watchface
+  description: Power-optimized NemaGFX analog watchface with GPU/display cycling
+tests:
+  sample.boards.ambiq.nemagfx_power_watchface:
+    tags:
+      - display
+      - gpu
+      - pm
+    platform_allow:
+      - apollo510_evb
+      - apollo510b_evb
+      - apollo510dL_evb
+    extra_args: SHIELD=ap510_disp
+    filter: dt_chosen_enabled("zephyr,display") and dt_chosen_enabled("ambiq,gpu")
+    harness: console
+    harness_config:
+      fixture: fixture_display
+      type: one_line
+      regex:
+        - "NemaGFX power watchface started"
+    timeout: 60

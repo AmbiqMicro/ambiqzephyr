@@ -1,0 +1,15 @@
+/*
+ * Copyright (c) 2026 Ambiq Micro Inc.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/display/panel.h>
+
+/*
+ * Match AmbiqSuite nemagfx_watchface RGB565 framebuffer for lower transfer
+ * bandwidth (CO5300 supports RGB565 and RGB888).
+ */
+&co5300 {
+	pixel-format = <PANEL_PIXEL_FORMAT_RGB_565>;
+};
