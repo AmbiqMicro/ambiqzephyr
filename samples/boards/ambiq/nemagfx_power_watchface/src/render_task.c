@@ -209,10 +209,23 @@ void render_task(void *p1, void *p2, void *p3)
 	}
 
 	k_timer_init(&icon_timer, icon_change, NULL);
-	k_timer_start(&icon_timer, K_SECONDS(1), K_SECONDS(1));
+	k_timer_start(&icon_timer, K_MSEC(WATCHFACE_FRAME_PERIOD_MS),
+		      K_MSEC(WATCHFACE_FRAME_PERIOD_MS));
+
+	bool first_frame = true;
 
 	while (1) {
 		k_sem_take(&g_sem_display_end, K_FOREVER);
+
+		/*
+		 * After the first frame, sleep while GPU is already off so the
+		 * CPU can enter suspend-to-idle for most of the frame period.
+		 * Skip the delay on the first frame so the panel lights quickly.
+		 */
+		if (!first_frame) {
+			k_msleep(WATCHFACE_FRAME_PERIOD_MS);
+		}
+		first_frame = false;
 
 		nemagfx_power_control(AM_HAL_SYSCTRL_WAKE, true);
 

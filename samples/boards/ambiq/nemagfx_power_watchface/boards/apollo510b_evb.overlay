@@ -2,14 +2,141 @@
  * Copyright (c) 2026 Ambiq Micro Inc.
  *
  * SPDX-License-Identifier: Apache-2.0
+ *
+ * Low-power watchface on Apollo510B EVB + ap510_disp.
+ * Console is uart1 on this board.
  */
 
-#include <zephyr/dt-bindings/display/panel.h>
 
-/*
- * Match AmbiqSuite nemagfx_watchface RGB565 framebuffer for lower transfer
- * bandwidth (CO5300 supports RGB565 and RGB888).
- */
-&co5300 {
-	pixel-format = <PANEL_PIXEL_FORMAT_RGB_565>;
+
+&cpu0 {
+	cpu-power-states = <&stop0 &stop1 &stop2>;
+};
+
+&{/cpus/power-states} {
+	stop0: stop0 {
+		compatible = "zephyr,power-state";
+		power-state-name = "suspend-to-idle";
+		substate-id = <1>;
+		min-residency-us = <300>;
+		exit-latency-us = <50>;
+	};
+
+	stop1: stop1 {
+		compatible = "zephyr,power-state";
+		power-state-name = "suspend-to-idle";
+		substate-id = <2>;
+		min-residency-us = <700>;
+		exit-latency-us = <300>;
+	};
+
+	stop2: stop2 {
+		compatible = "zephyr,power-state";
+		power-state-name = "suspend-to-idle";
+		substate-id = <3>;
+		min-residency-us = <1000>;
+		exit-latency-us = <400>;
+	};
+};
+
+/ {
+	leds {
+		status = "disabled";
+	};
+
+	buttons {
+		status = "disabled";
+	};
+
+	/delete-node/ lvgl_pointer;
+
+	chosen {
+		/delete-property/ zephyr,uart-mcumgr;
+		/delete-property/ zephyr,shell-uart;
+		/delete-property/ zephyr,uart-pipe;
+		/delete-property/ zephyr,crc;
+		/delete-property/ zephyr,entropy;
+		/delete-property/ ambiq,psram;
+		/delete-property/ zephyr,touch;
+	};
+};
+
+&chsc5x {
+	status = "disabled";
+};
+
+&iom2 {
+	i2c2: i2c {
+		status = "disabled";
+	};
+};
+
+&uart1 {
+	status = "okay";
+};
+
+&uart0 {
+	status = "disabled";
+};
+
+&itm {
+	status = "disabled";
+	/delete-property/ pinctrl-0;
+	/delete-property/ pinctrl-names;
+};
+
+&wdt0 {
+	status = "disabled";
+};
+
+&mspi0 {
+	status = "disabled";
+};
+
+&aps51216ba {
+	status = "disabled";
+};
+
+&sdio0 {
+	status = "disabled";
+
+	mmc {
+		status = "disabled";
+	};
+};
+
+&sdio1 {
+	status = "disabled";
+};
+
+&usb {
+	status = "disabled";
+};
+
+&audadc0 {
+	status = "disabled";
+};
+
+&pdm0 {
+	status = "disabled";
+};
+
+&i2s0 {
+	status = "disabled";
+};
+
+&i2s1 {
+	status = "disabled";
+};
+
+&crc32 {
+	status = "disabled";
+};
+
+&cc312_aes {
+	status = "disabled";
+};
+
+&trng {
+	status = "disabled";
 };

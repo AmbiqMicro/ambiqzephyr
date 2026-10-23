@@ -1,6 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 
 cmake_minimum_required(VERSION 3.20.0)
+
+# Must precede find_package so this fragment overrides ap510_disp INPUT=y.
+set(EXTRA_CONF_FILE ${CMAKE_CURRENT_SOURCE_DIR}/no_touch.conf)
+
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 project(nemagfx_power_watchface)
 

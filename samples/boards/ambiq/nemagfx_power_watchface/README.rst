@@ -9,15 +9,19 @@ Overview
 
 This sample is a Zephyr port of the AmbiqSuite ``nemagfx_watchface`` example.
 It draws an analog watch face (dial, hour/minute/second hands, and cycling
-TinySVG weather icons) using raw NemaGFX and NemaVG APIs, with the same
-power-cycling pattern as AmbiqSuite:
+TinySVG weather icons) using raw NemaGFX and NemaVG APIs, with power
+management aligned to ``pm_peripheral_demo`` / ``i2s_power_example``:
 
+* 1 Hz refresh (``WATCHFACE_FRAME_PERIOD_MS``) so the second hand updates once
+  per second while GPU, MIPI-DSI, and the CPU stay in deep idle most of the time.
 * GPU wakes only to submit a command list, then returns to deep sleep.
-* MIPI-DSI (and display controller where applicable) wakes only for frame
-  transfer via Zephyr ``pm_device`` suspend/resume.
-* Render and display run as two Zephyr threads synchronized on a single
-  framebuffer with binary semaphores; the CPU can idle-sleep between
-  handshakes when ``CONFIG_PM`` is enabled.
+* MIPI-DSI runtime PM: ``display_write`` get/put cycles DC/DSI around each frame.
+* RGB888 framebuffer matching ``ap510_disp`` / ``nemagfx_benchmarks``.
+* Tickless idle + default PM policy with CPU ``stop0``/``stop1``/``stop2``
+  suspend-to-idle substates from the board overlay.
+* Unused board peripherals (MSPI/PSRAM on non-dL boards, USB, SDIO, crypto,
+  touch I2C, LEDs, buttons, WDT, …) left ``status = "disabled"``.
+* Boot banner on UART, then the console is suspended for current measurement.
 
 Time is derived from system uptime (same approach as AmbiqSuite FreeRTOS
 ticks), not from an RTC. Weather icons advance once per second.
@@ -52,6 +56,10 @@ Building and Running
    :gen-args: -DSHIELD=ap510_disp
    :compact:
 
+After flash, measure VDD_MCU while the watchface runs. Set
+``SHUTDOWN_CONSOLE_FOR_POWER_MEAS`` to ``0`` in ``src/main.c`` if you need a
+debug console (higher current).
+
 Sample Output
 *************
 
@@ -59,7 +67,8 @@ Sample Output
 
    *** Booting Zephyr OS build ... ***
    NemaGFX power watchface started
-   Watchface FPS: 28.5
+   1 Hz refresh; GPU/MIPI-DSI power-cycled; unused periphs disabled
+   Shutting down console for power measurement
 
 Reference
 *********
