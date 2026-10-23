@@ -4,7 +4,9 @@
  * SPDX-License-Identifier: Apache-2.0
  *
  * Low-power watchface on Apollo510 EVB + ap510_disp:
- * - CPU stop0/1/2 states (pm_peripheral_demo style)
+ * - CPU: short idle -> suspend-to-idle (SLEEP_NORMAL); frame gap ->
+ *   suspend-to-ram (SLEEP_DEEP). On apollo510, suspend-to-idle alone never
+ *   reaches deep sleep (see soc/ambiq/apollo5x/power.c).
  * - Unused peripherals disabled (i2s_power_example DIS_PERIPHS stand-in)
  * Keep mipi_dsi / co5300 / gpu / GPIO banks used by the shield.
  */
@@ -26,7 +28,7 @@
 
 	stop1: stop1 {
 		compatible = "zephyr,power-state";
-		power-state-name = "suspend-to-idle";
+		power-state-name = "suspend-to-ram";
 		substate-id = <2>;
 		min-residency-us = <700>;
 		exit-latency-us = <300>;
@@ -34,7 +36,7 @@
 
 	stop2: stop2 {
 		compatible = "zephyr,power-state";
-		power-state-name = "suspend-to-idle";
+		power-state-name = "suspend-to-ram";
 		substate-id = <3>;
 		min-residency-us = <1000>;
 		exit-latency-us = <400>;

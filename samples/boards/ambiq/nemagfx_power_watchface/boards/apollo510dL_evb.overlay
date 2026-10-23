@@ -6,6 +6,7 @@
  * Low-power watchface on Apollo510dL EVB + ap510_disp.
  * Keep MSPI0 / APS256 PSRAM (Nema heaps live there on this board).
  * Touch sits on i2c1 via the shield board overlay — disable it here.
+ * stop1/stop2 use suspend-to-ram so idle hits SLEEP_DEEP (see apollo5x/power.c).
  */
 
 
@@ -25,7 +26,7 @@
 
 	stop1: stop1 {
 		compatible = "zephyr,power-state";
-		power-state-name = "suspend-to-idle";
+		power-state-name = "suspend-to-ram";
 		substate-id = <2>;
 		min-residency-us = <700>;
 		exit-latency-us = <300>;
@@ -33,7 +34,7 @@
 
 	stop2: stop2 {
 		compatible = "zephyr,power-state";
-		power-state-name = "suspend-to-idle";
+		power-state-name = "suspend-to-ram";
 		substate-id = <3>;
 		min-residency-us = <1000>;
 		exit-latency-us = <400>;

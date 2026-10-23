@@ -17,8 +17,9 @@ management aligned to ``pm_peripheral_demo`` / ``i2s_power_example``:
 * GPU wakes only to submit a command list, then returns to deep sleep.
 * MIPI-DSI runtime PM: ``display_write`` get/put cycles DC/DSI around each frame.
 * RGB888 framebuffer matching ``ap510_disp`` / ``nemagfx_benchmarks``.
-* Tickless idle + default PM policy with CPU ``stop0``/``stop1``/``stop2``
-  suspend-to-idle substates from the board overlay.
+* Tickless idle + default PM policy: ``stop0`` is ``suspend-to-idle``
+  (``SLEEP_NORMAL``); ``stop1``/``stop2`` are ``suspend-to-ram``
+  (``SLEEP_DEEP``). On Apollo510, idle-only states never enter deep sleep.
 * Unused board peripherals (MSPI/PSRAM on non-dL boards, USB, SDIO, crypto,
   touch I2C, LEDs, buttons, WDT, …) left ``status = "disabled"``.
 * Boot banner on UART, then the console is suspended for current measurement.
