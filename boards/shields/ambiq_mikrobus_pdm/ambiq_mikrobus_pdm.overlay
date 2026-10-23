@@ -1,0 +1,8 @@
+/*
+ * Copyright (c) 2026, Ambiq Micro Inc. <www.ambiq.com>
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Ambiq PDM0 mikroBUS PDM adapter shield.
+ * Board-specific pin mappings are in boards/<board>.overlay.
+ */

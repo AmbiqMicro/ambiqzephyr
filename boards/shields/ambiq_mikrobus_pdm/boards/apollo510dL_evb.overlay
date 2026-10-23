@@ -1,0 +1,12 @@
+/*
+ * Copyright (c) 2026, Ambiq Micro Inc. <www.ambiq.com>
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * apollo510dL_evb: Click Board PDM is wired to PDM0.
+ * CLK=GP107 (INT), DATA=GP108 (PWM).
+ */
+
+mikrobus_pdm: &pdm0 {
+	status = "okay";
+};

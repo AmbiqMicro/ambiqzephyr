@@ -1,0 +1,15 @@
+/*
+ * Copyright (c) 2026, Ambiq Micro Inc. <www.ambiq.com>
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	aliases {
+		dmic-dev = &mikrobus_pdm;
+	};
+};
+
+dmic_dev: &mikrobus_pdm {
+	status = "okay";
+};
