@@ -25,7 +25,7 @@ supported:
   - mbox
   - bluetooth
   - sdhc
-  - pdm
+  - dmic
   - pm
   - mspi
   - trng
