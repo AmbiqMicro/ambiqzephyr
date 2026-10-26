@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 
 if(CONFIG_BOOTLOADER_MCUBOOT OR CONFIG_MCUBOOT)
-board_runner_args(jlink "--device=AP510NFA-CBR" "--iface=swd" "--speed=1000")
+board_runner_args(jlink "--device=AP510NFA-CBR" "--iface=swd" "--speed=1000" "--reset")
 else()
-board_runner_args(jlink "--device=AP510NFA-CBR" "--iface=swd" "--speed=1000" "--erase")
+board_runner_args(jlink "--device=AP510NFA-CBR" "--iface=swd" "--speed=1000" "--erase" "--reset")
 endif()
 
 include(${ZEPHYR_BASE}/boards/common/jlink.board.cmake)
