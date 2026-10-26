@@ -43,6 +43,7 @@ tests:
     extra_args: SHIELD="ambiq_mikrobus_i2c;mikroe_eeram_33v_click"
     harness: console
     harness_config:
+      fixture: eeram_click
       type: one_line
       regex:
         - "Reset the MCU to see the increasing boot counter."

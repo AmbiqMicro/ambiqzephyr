@@ -18,6 +18,7 @@ tests:
     filter: dt_alias_exists("spi-psram")
     harness: console
     harness_config:
+      fixture: dram_click
       type: one_line
       regex:
         - "APS6404L Read PASSED"
