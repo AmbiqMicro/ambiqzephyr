@@ -110,11 +110,22 @@ struct net_buf *am_rss_mgr_opmode_config(am_rss_opmode_e opmode);
  *
  * When CONFIG_BT_AMBIQ_RFXTAL_CUSTOM_CONFIG is enabled, board RFXTAL values are
  * overlaid onto the XOCONFIG / OSCTRIM / RADIOTUNE fields before the request is
- * built.
+ * built. RFXTAL is also cached via am_hal_clkmgr_control(CONFIGURE_RFXTAL) at
+ * RSS enable and pushed with am_rss_mgr_rfxtal_push() after IPC SHM setup.
  *
  * @return IPC TX net_buf for bt_hci_send(), or NULL if trim is not programmed.
  */
 struct net_buf *am_rss_mgr_rftrim_config(void);
+
+/**
+ * @brief Push cached RFXTAL config to RSS (RFXTAL_CONFIG_REQ).
+ *
+ * Call after IPC shared memory is configured. Uses the clkmgr RFXTAL cache
+ * filled during RSS enable.
+ *
+ * @return 0 on success or non-fatal timeout; negative errno on hard failure.
+ */
+int am_rss_mgr_rfxtal_push(void);
 
 /**
  * @brief Enable/disable the radio subsystem of Apollo SoC.

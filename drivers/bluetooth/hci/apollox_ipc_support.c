@@ -54,7 +54,7 @@ LOG_MODULE_REGISTER(bt_hci_apollox_ipc_support);
 #define AMBIQ_NVDS_PARAM_ID_MEM_WRITE_ENABLE 0x50
 #define AMBIQ_NVDS_PARAM_ID_LE_QOS_ENABLE    0x51
 #if defined(CONFIG_BT_AMBIQ_RSS_LP)
-#define AMBIQ_NVDS_PARAM_ID_LP_ENABLE        0x10
+#define AMBIQ_NVDS_PARAM_ID_LP_ENABLE 0x10
 #endif
 
 #define APOLLO_330P_510L_TRACER_CONFIG 0x00080000U
@@ -313,6 +313,12 @@ int bt_hci_transport_setup(const struct device *dev)
 	}
 
 	ret = am_rss_mgr_ipc_shm_config();
+	if (ret != 0) {
+		return ret;
+	}
+
+	/* Push cached RFXTAL_CONFIG once IPC shared memory is ready. */
+	ret = am_rss_mgr_rfxtal_push();
 
 	return ret;
 }

@@ -44,7 +44,13 @@ NET_BUF_POOL_FIXED_DEFINE(ipc_tx_pool, IPC_TX_POOL_BUF_NUM, IPC_TX_POOL_BUF_SIZE
 static const struct mbox_dt_spec vnd_mbox_tx = MBOX_DT_SPEC_GET(DT_PATH(mbox_consumer), tx);
 static const struct mbox_dt_spec vnd_mbox_rx = MBOX_DT_SPEC_GET(DT_PATH(mbox_consumer), rx);
 static K_SEM_DEFINE(sem_ipc_cfg, 0, 1);
-static bool ipc_shm_configured = false;
+static bool ipc_shm_configured;
+static bool vnd_mbox_cb_registered;
+static bool rfxtal_configured;
+static bool rfxtal_pushed;
+
+/* Set by mbox write; cleared when RFXTAL_*_RSP is read. True blocks Buck LP. */
+extern bool g_bMoxMsgPending;
 
 static void mbox_callback(const struct device *dev, mbox_channel_id_t channel_id, void *user_data,
 			  struct mbox_msg *msg)
@@ -70,22 +76,39 @@ static void ipc_shm_config_rsp_handler(void *pArg)
 	k_sem_give(&sem_ipc_cfg);
 }
 
-static int vnd_mbox_init(void)
+/*
+ * Register the vendor mbox callback before RSS boot so RFXTAL_*_RSP words on
+ * the IPC IRQ are forwarded to am_hal_ipc_mbox_service. Enable the channel
+ * after bootup.
+ */
+static int vnd_mbox_register(void)
 {
 	int ret;
+
+	if (vnd_mbox_cb_registered) {
+		return 0;
+	}
 
 	am_hal_ipc_mbox_handler_register(AM_HAL_IPC_MBOX_SIGNAL_MSG_IPC_SHM_CONFIG_RSP,
 					 ipc_shm_config_rsp_handler, NULL);
 
 	ret = mbox_register_callback_dt(&vnd_mbox_rx, mbox_callback, NULL);
 	if (ret < 0) {
-		LOG_ERR("Could not register callback (%d)\n", ret);
+		LOG_ERR("Could not register callback (%d)", ret);
 		return ret;
 	}
 
+	vnd_mbox_cb_registered = true;
+	return 0;
+}
+
+static int vnd_mbox_enable(void)
+{
+	int ret;
+
 	ret = mbox_set_enabled_dt(&vnd_mbox_rx, true);
 	if ((ret < 0) && (ret != -EALREADY)) {
-		LOG_ERR("Could not enable RX channel %d (%d)\n", vnd_mbox_rx.channel_id, ret);
+		LOG_ERR("Could not enable RX channel %d (%d)", vnd_mbox_rx.channel_id, ret);
 		return ret;
 	}
 
@@ -160,9 +183,8 @@ static void rss_rftrim_apply_custom_rfxtal(uint8_t *rf_trim)
 	uint32_t radio_tune = CONFIG_BT_AMBIQ_RFXTAL_RADIO_TUNE;
 
 	/*
-	 * Overlay board RFXTAL values onto the Info1 RF-trim blob before
-	 * SET_RFTRIM so later IPC trim programming does not undo
-	 * AM_HAL_CLKMGR_CONFIGURE_RFXTAL.
+	 * Overlay board RFXTAL fields onto the Info1 blob so SET_RFTRIM keeps
+	 * the same XO / radio-tune values already programmed via RFXTAL_CONFIG.
 	 */
 	rf_trim[AM_RSS_RF_TRIM_XTAL_TRIM_OFFSET] = (uint8_t)CONFIG_BT_AMBIQ_RFXTAL_XO_FREQ_TRIM;
 	memcpy(&rf_trim[AM_RSS_RF_TRIM_XTAL_CONFIG_OFFSET], &xo_config, sizeof(xo_config));
@@ -226,9 +248,16 @@ static void rss_rfxtal_configure(void)
 	uint32_t status;
 
 	/*
-	 * Program RFXTAL before RSS boot so the HAL can push the config via
-	 * mailbox after power-up.
+	 * Cache RFXTAL once before RSS power-up. Auto-send is disabled so
+	 * rss_bootup does not emit RFXTAL_CONFIG_REQ; am_rss_mgr_rfxtal_push()
+	 * sends after IPC shared memory is ready.
 	 */
+	if (rfxtal_configured) {
+		return;
+	}
+
+	am_hal_clkmgr_rfxtal_auto_send_set(false);
+
 #if defined(CONFIG_BT_AMBIQ_RFXTAL_CUSTOM_CONFIG)
 	static const am_hal_clkmgr_rfxtal_config_t rfxtal_cfg = {
 		.ui32XOFreqTrim = CONFIG_BT_AMBIQ_RFXTAL_XO_FREQ_TRIM,
@@ -236,25 +265,81 @@ static void rss_rfxtal_configure(void)
 		.ui32RadioTune = CONFIG_BT_AMBIQ_RFXTAL_RADIO_TUNE,
 	};
 
+	/* Custom config is cached even when Info1 has no RF trim. */
 	status = am_hal_clkmgr_control(AM_HAL_CLKMGR_CONFIGURE_RFXTAL, (void *)&rfxtal_cfg);
 	if (status != AM_HAL_STATUS_SUCCESS) {
 		/*
-		 * HAL may still report a prior Info1 read status even after the
-		 * custom config was cached; do not fail RSS bring-up.
+		 * HAL may still report a prior Info1 read status after caching
+		 * the custom config; do not fail RSS bring-up.
 		 */
 		LOG_WRN("RFXTAL custom config status 0x%08x", status);
 	} else {
-		LOG_INF("RFXTAL custom config applied");
+		LOG_INF("RFXTAL custom config cached");
 	}
-
 #else
 	status = am_hal_clkmgr_control(AM_HAL_CLKMGR_CONFIGURE_RFXTAL, NULL);
 	if (status != AM_HAL_STATUS_SUCCESS) {
 		LOG_WRN("RFXTAL Info1 trim unavailable (0x%08x); using RSS defaults", status);
 	} else {
-		LOG_INF("RFXTAL Info1 trim applied");
+		LOG_INF("RFXTAL Info1 trim cached");
 	}
 #endif
+
+	rfxtal_configured = true;
+}
+
+static void rss_ipc_pending_clear(void)
+{
+	if (g_bMoxMsgPending) {
+		g_bMoxMsgPending = false;
+		am_hal_sysctrl_ipc_pending_notify(false);
+		LOG_WRN("Cleared sticky IPC pending");
+	}
+}
+
+static void rss_mbox_drain(void)
+{
+	while (AM_HAL_IPC_MBOX_STATUS_IN_PEND) {
+		am_hal_ipc_mbox_msg_handler();
+	}
+}
+
+int am_rss_mgr_rfxtal_push(void)
+{
+	uint32_t status;
+	unsigned int key;
+
+	if (rfxtal_pushed) {
+		return 0;
+	}
+
+	if (!rfxtal_configured) {
+		rss_rfxtal_configure();
+	}
+
+	/* Hold IRQs while pushing so the HAL poll owns the RFXTAL_CONFIG RSP. */
+	key = irq_lock();
+	status = am_hal_clkmgr_rfxtal_config_push();
+	rss_mbox_drain();
+	rss_ipc_pending_clear();
+	irq_unlock(key);
+
+	am_hal_clkmgr_rfxtal_auto_send_set(true);
+
+	if (status == AM_HAL_STATUS_TIMEOUT) {
+		LOG_WRN("RFXTAL_CONFIG push timed out (0x%08x)", status);
+		/* Non-fatal: SET_RFTRIM may still apply custom trim. */
+		return 0;
+	}
+
+	if (status != AM_HAL_STATUS_SUCCESS) {
+		LOG_WRN("RFXTAL_CONFIG push status 0x%08x", status);
+		return 0;
+	}
+
+	rfxtal_pushed = true;
+	LOG_INF("RFXTAL_CONFIG pushed to RSS");
+	return 0;
 }
 
 struct net_buf *am_rss_mgr_rftrim_config(void)
@@ -268,6 +353,10 @@ struct net_buf *am_rss_mgr_rftrim_config(void)
 	ret = rss_rftrim_info_read(req.data);
 	if (ret) {
 		LOG_WRN("RF trim Info1 read failed (%d)", ret);
+		if (IS_ENABLED(CONFIG_BT_AMBIQ_RFXTAL_CUSTOM_CONFIG)) {
+			LOG_WRN("SET_RFTRIM overlay skipped; HAL RFXTAL_CONFIG still applies if "
+				"cached");
+		}
 		return NULL;
 	}
 
@@ -293,16 +382,21 @@ int am_rss_mgr_rss_enable(bool on)
 	int ret = 0;
 
 	if (on) {
+		ret = vnd_mbox_register();
+		if (ret < 0) {
+			return ret;
+		}
+
 		rss_rfxtal_configure();
 
-		/* Power up the radio subsystem */
 		ret = am_hal_pwrctrl_rss_bootup();
 		if ((ret != AM_HAL_STATUS_SUCCESS) && (ret != AM_HAL_STATUS_IN_USE)) {
 			LOG_ERR("RSS bootup failed %d", ret);
+			rss_ipc_pending_clear();
 			return -EIO;
 		}
 
-		ret = vnd_mbox_init();
+		ret = vnd_mbox_enable();
 	} else {
 		uint32_t user_count = 0;
 
@@ -322,6 +416,9 @@ int am_rss_mgr_rss_enable(bool on)
 			ret = mbox_set_enabled_dt(&vnd_mbox_rx, false);
 
 			ipc_shm_configured = false;
+			rfxtal_pushed = false;
+			/* Keep cached RFXTAL; send again on the next rfxtal_push(). */
+			am_hal_clkmgr_rfxtal_auto_send_set(false);
 		}
 	}
 

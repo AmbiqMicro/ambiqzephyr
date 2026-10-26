@@ -127,8 +127,15 @@ static void mbox_ambiq_data_rx_handler(const struct device *dev)
 		read_msg.data = (void *)&read_data;
 		read_msg.size = MBOX_MSG_SIZE;
 		data->mbox_cb[channel](dev, channel, data->user_data[channel], &read_msg);
+		return;
 	}
 #endif /* CONFIG_DT_HAS_VND_MBOX_CONSUMER_ENABLED */
+
+	/*
+	 * Non-channel IPC words (e.g. RFXTAL ON/OFF/CONFIG RSP) go to the HAL
+	 * signal service so clkmgr wait handlers still run.
+	 */
+	am_hal_ipc_mbox_service(read_data);
 }
 
 static void mbox_ambiq_error_handler(const struct device *dev)
