@@ -8,8 +8,6 @@
  * stop1/stop2 use suspend-to-ram so idle hits SLEEP_DEEP (see apollo5x/power.c).
  */
 
-
-
 &cpu0 {
 	cpu-power-states = <&stop0 &stop1 &stop2>;
 };

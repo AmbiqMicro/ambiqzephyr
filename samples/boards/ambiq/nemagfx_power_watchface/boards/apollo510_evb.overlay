@@ -11,8 +11,6 @@
  * Keep mipi_dsi / co5300 / gpu / GPIO banks used by the shield.
  */
 
-
-
 &cpu0 {
 	cpu-power-states = <&stop0 &stop1 &stop2>;
 };
