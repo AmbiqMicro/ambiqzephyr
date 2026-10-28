@@ -1,16 +1,8 @@
-//*****************************************************************************
-//
-//! @file day.h
-//
-//*****************************************************************************
-
-//*****************************************************************************
-//
-// ${copyright}
-//
-// This is part of revision ${version} of the AmbiqSuite Development Package.
-//
-//*****************************************************************************
+/*
+ * Copyright (c) 2026 Ambiq Micro Inc.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 
 #ifndef DAY_FORECAST_HOT_SVGREPO_COM_TSVG__
 #define DAY_FORECAST_HOT_SVGREPO_COM_TSVG__
