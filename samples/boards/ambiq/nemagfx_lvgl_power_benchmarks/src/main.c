@@ -8,11 +8,12 @@
  * @file
  * @brief LVGL demo_benchmark with Ambiq GPU/display power management.
  *
- * Workload matches sample.modules.lvgl.demo_benchmark. Power policy follows
- * samples/boards/ambiq/nemagfx_power_watchface: unused peripherals disabled
- * via overlays, MIPI-DSI runtime PM around display_write, GPU deep-sleep at
- * frame end (CONFIG_LV_AMBIQ_GPU_POWER_SAVE), and optional console suspend
- * after the boot banner for VDD_MCU measurement.
+ * Workload matches sample.modules.lvgl.demo_benchmark. Board-level power
+ * policy follows nemagfx_power_watchface (unused peripherals off, optional
+ * console suspend). Unlike the 1 Hz watchface, continuous LVGL refresh must
+ * not power-cycle GPU/MIPI-DSI every frame — that hangs the panel mid-scene
+ * (e.g. on the logo wallpaper). GPU/DSI stay powered; measure VDD_MCU with
+ * peripherals and console trimmed.
  */
 
 #include <stdio.h>
@@ -23,7 +24,6 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/logging/log_ctrl.h>
 #include <zephyr/pm/device.h>
-#include <zephyr/pm/device_runtime.h>
 #include <zephyr/sys/libc-hooks.h>
 #include <zephyr/sys/printk-hooks.h>
 
@@ -92,48 +92,39 @@ static void shutdown_console_for_power_meas(void)
 }
 #endif /* SHUTDOWN_CONSOLE_FOR_POWER_MEAS */
 
-static int enable_mipi_dsi_runtime_pm(void)
+/*
+ * Cap idle sleep so a LV_NO_TIMER_READY (0xffffffff) return cannot park
+ * the main loop for ~24 days and leave the panel looking frozen.
+ */
+#define LVGL_IDLE_SLEEP_CAP_MS 33
+
+/*
+ * demo_benchmark runs ~1 minute then stops on a static summary table, which
+ * looks like a hung panel during power measurement. Restart for continuous
+ * GPU/display load. With an end cb set, the demo skips summary_display().
+ */
+static void benchmark_restart_cb(const lv_demo_benchmark_summary_t *summary)
 {
-	const struct device *mipi_dsi = DEVICE_DT_GET(DT_BUS(DISPLAY_NODE));
-	int ret;
+	ARG_UNUSED(summary);
 
-	if (!device_is_ready(mipi_dsi)) {
-		LOG_ERR("MIPI-DSI device %s not ready", mipi_dsi->name);
-		return -ENODEV;
-	}
-
-	/*
-	 * Enable runtime PM on MIPI-DSI so co5300 display_write() get/put
-	 * cycles DC/DSI around each flush (same pattern as power watchface).
-	 */
-	ret = pm_device_runtime_enable(mipi_dsi);
-	if (ret != 0 && ret != -EALREADY) {
-		LOG_WRN("MIPI-DSI runtime PM enable failed: %d", ret);
-		return ret;
-	}
-
-	return 0;
+	lv_obj_clean(lv_layer_top());
+	lv_demo_benchmark();
 }
 
 int main(void)
 {
 	const struct device *display_dev = DEVICE_DT_GET(DISPLAY_NODE);
-	int ret;
 
 	printk("NemaGFX LVGL power benchmarks started\n");
-	printk("LVGL demo_benchmark; GPU/MIPI-DSI power-cycled; unused periphs disabled\n");
+	printk("LVGL demo_benchmark; unused periphs disabled; GPU/DSI stay on\n");
 
 	if (!device_is_ready(display_dev)) {
 		LOG_ERR("Display device %s not ready", display_dev->name);
 		return 0;
 	}
 
-	ret = enable_mipi_dsi_runtime_pm();
-	if (ret != 0) {
-		return 0;
-	}
-
 	lvgl_lock();
+	lv_demo_benchmark_set_end_cb(benchmark_restart_cb);
 	lv_demo_benchmark();
 #ifndef CONFIG_LV_Z_RUN_LVGL_ON_WORKQUEUE
 	lv_timer_handler();
@@ -159,7 +150,7 @@ int main(void)
 		sleep_ms = lv_timer_handler();
 		lvgl_unlock();
 
-		k_msleep(MIN(sleep_ms, INT32_MAX));
+		k_msleep(MIN(sleep_ms, LVGL_IDLE_SLEEP_CAP_MS));
 #else
 		k_msleep(10);
 #endif

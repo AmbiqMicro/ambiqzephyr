@@ -9,24 +9,24 @@ Overview
 
 This sample runs the upstream LVGL ``demo_benchmark`` workload (same as
 ``sample.modules.lvgl.demo_benchmark``) on Apollo510 EVBs with the
-``ap510_disp`` shield, using Ambiq NemaGFX draw acceleration. Power management
-follows ``nemagfx_power_watchface``:
+``ap510_disp`` shield, using Ambiq NemaGFX draw acceleration. Board-level
+power trimming follows ``nemagfx_power_watchface``, but **frame-level**
+GPU/MIPI-DSI power cycling does **not** — continuous LVGL refresh hangs the
+panel mid-scene if those blocks are powered down every frame (observed on
+the logo wallpaper / rotated-image scenes).
 
-* ``CONFIG_LV_AMBIQ_GPU_POWER_SAVE``: GPU wakes for draw work and returns to
-  deep sleep at frame end.
-* MIPI-DSI runtime PM: ``display_write`` get/put cycles DC/DSI around each
-  flush (CO5300 driver).
-* Tickless idle + default PM policy: ``stop0`` is ``suspend-to-idle``
-  (``SLEEP_NORMAL``); ``stop1``/``stop2`` are ``suspend-to-ram``
-  (``SLEEP_DEEP``). On Apollo510, idle-only states never enter deep sleep.
 * Unused board peripherals (USB, SDIO, crypto, touch I2C, LEDs, buttons,
   WDT, …) left ``status = "disabled"``. MSPI/PSRAM stay enabled where LVGL
   buffers need them.
 * Boot banner on UART, then the console is suspended for current measurement.
-
-Unlike the 1 Hz watchface, this sample keeps the continuous LVGL benchmark
-animation so VDD_MCU reflects GPU-accelerated UI load with peripherals and
-console trimmed for measurement.
+* Tickless idle + default PM policy: ``stop0`` is ``suspend-to-idle``
+  (``SLEEP_NORMAL``) for short gaps between LVGL frames.
+  ``stop1``/``stop2`` (``SLEEP_DEEP``) require a long idle residency.
+* GPU and MIPI-DSI stay powered (``CONFIG_LV_AMBIQ_GPU_POWER_SAVE=n``, no
+  MIPI-DSI runtime PM enable). Use ``nemagfx_power_watchface`` to measure
+  1 Hz GPU/DSI cycling instead.
+* When ``demo_benchmark`` finishes (~1 minute), the sample restarts it so
+  the panel keeps animating for sustained power measurement.
 
 Requirements
 ************
