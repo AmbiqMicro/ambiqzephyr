@@ -7,8 +7,9 @@
  * - CPU: short idle between LVGL frames -> suspend-to-idle (SLEEP_NORMAL).
  *   stop1/stop2 (SLEEP_DEEP) need a long idle gap so continuous refresh does
  *   not deep-sleep every frame (see soc/ambiq/apollo5x/power.c).
- * - Unused peripherals disabled; keep MSPI/PSRAM for LVGL buffers, and
- *   mipi_dsi / co5300 / gpu / GPIO banks used by the shield.
+ * - Unused peripherals disabled; keep MSPI/PSRAM for LVGL assets during
+ *   scenes (sample half-sleeps PSRAM + suspends MSPI in the scene gap).
+ *   Keep mipi_dsi / co5300 / gpu / GPIO banks used by the shield.
  */
 
 &cpu0 {

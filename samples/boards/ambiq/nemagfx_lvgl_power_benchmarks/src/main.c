@@ -8,11 +8,13 @@
  * @file
  * @brief LVGL demo_benchmark with a 1 s deep-idle gap between scenes.
  *
- * Each demo_benchmark scene runs with GPU/DSI powered (per-frame power
- * cycling hangs under continuous LVGL). When a scene finishes: suspend
- * MIPI-DSI (DC+DSI), deep-sleep the GPU, then k_msleep so the CPU can
- * enter SLEEP_DEEP. Do not touch panel brightness/blanking — backlight is
- * on a separate rail from VDD_MCU. After 1 s, wake and start the next scene.
+ * Each demo_benchmark scene runs with GPU/DSI/PSRAM powered (per-frame
+ * power cycling hangs under continuous LVGL). When a scene finishes:
+ * suspend MIPI-DSI (DC+DSI), deep-sleep the GPU, half-sleep PSRAM and
+ * suspend its MSPI, then k_msleep so the CPU can enter SLEEP_DEEP. The
+ * kernel timer wakes the CPU; peripherals are resumed in reverse order
+ * before the next scene. Do not touch panel brightness/blanking —
+ * backlight is on a separate rail from VDD_MCU.
  */
 
 #include <stdio.h>
@@ -23,6 +25,7 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/logging/log_ctrl.h>
 #include <zephyr/pm/device.h>
+#include <zephyr/pm/device_runtime.h>
 #include <zephyr/sys/libc-hooks.h>
 #include <zephyr/sys/printk-hooks.h>
 
@@ -128,6 +131,65 @@ static void benchmark_restart_cb(const lv_demo_benchmark_summary_t *summary)
 	lv_demo_benchmark();
 }
 
+#if DT_NODE_HAS_STATUS_OKAY(DT_CHOSEN(ambiq_psram))
+/*
+ * PSRAM stays powered for LVGL assets during scenes (watchface disables it
+ * on non-dL boards). Leaving it up through the gap held VDD_MCU near ~0.8 mA.
+ * Half-sleep the part and deep-sleep its MSPI; resume before any XIP access.
+ */
+static void scene_gap_suspend_psram(void)
+{
+	const struct device *psram = DEVICE_DT_GET(DT_CHOSEN(ambiq_psram));
+	const struct device *mspi = DEVICE_DT_GET(DT_BUS(DT_CHOSEN(ambiq_psram)));
+	int ret;
+
+	if (!device_is_ready(psram)) {
+		return;
+	}
+
+	/*
+	 * Runtime-enabled boards (apollo510/510b) hold a late-init get for
+	 * asset relocation — put drops usage to zero and runs SUSPEND
+	 * (APS half-sleep). dL clears runtime-auto; force the PM action.
+	 */
+	if (pm_device_runtime_is_enabled(psram)) {
+		ret = pm_device_runtime_put(psram);
+	} else {
+		ret = pm_device_action_run(psram, PM_DEVICE_ACTION_SUSPEND);
+	}
+	if (ret < 0 && ret != -EALREADY) {
+		LOG_WRN("PSRAM suspend failed: %d", ret);
+	}
+
+	ret = pm_device_action_run(mspi, PM_DEVICE_ACTION_SUSPEND);
+	if (ret < 0 && ret != -EALREADY) {
+		LOG_WRN("MSPI suspend failed: %d", ret);
+	}
+}
+
+static void scene_gap_resume_psram(void)
+{
+	const struct device *psram = DEVICE_DT_GET(DT_CHOSEN(ambiq_psram));
+	const struct device *mspi = DEVICE_DT_GET(DT_BUS(DT_CHOSEN(ambiq_psram)));
+	int ret;
+
+	/* MSPI must be awake before PSRAM half-sleep exit / XIP re-enable. */
+	ret = pm_device_action_run(mspi, PM_DEVICE_ACTION_RESUME);
+	if (ret < 0 && ret != -EALREADY) {
+		LOG_ERR("MSPI resume failed: %d", ret);
+	}
+
+	if (pm_device_runtime_is_enabled(psram)) {
+		ret = pm_device_runtime_get(psram);
+	} else {
+		ret = pm_device_action_run(psram, PM_DEVICE_ACTION_RESUME);
+	}
+	if (ret < 0 && ret != -EALREADY) {
+		LOG_ERR("PSRAM resume failed: %d", ret);
+	}
+}
+#endif /* DT_NODE_HAS_STATUS_OKAY(DT_CHOSEN(ambiq_psram)) */
+
 static void scene_gap_deep_sleep(void)
 {
 	const struct device *mipi_dsi = DEVICE_DT_GET(DT_BUS(DISPLAY_NODE));
@@ -137,7 +199,7 @@ static void scene_gap_deep_sleep(void)
 	/*
 	 * Scene timer is already paused. Disable other LVGL timers and give
 	 * the flush thread a moment to finish any in-flight display_write
-	 * before MIPI-DSI is suspended (avoids hang on DSI resume).
+	 * before MIPI-DSI / PSRAM are suspended (avoids hang on resume).
 	 */
 	lvgl_lock();
 	lv_timer_enable(false);
@@ -145,8 +207,8 @@ static void scene_gap_deep_sleep(void)
 	k_msleep(50);
 
 	/*
+	 * Power-down order: GPU → DSI → PSRAM → MSPI.
 	 * Do not blank / set brightness — panel backlight is not on VDD_MCU.
-	 * Suspend DC+DSI like the watchface idle path so MCU rail can drop.
 	 */
 	hal_ret = nemagfx_power_control(AM_HAL_SYSCTRL_DEEPSLEEP, true);
 	if (hal_ret != AM_HAL_STATUS_SUCCESS) {
@@ -158,8 +220,17 @@ static void scene_gap_deep_sleep(void)
 		LOG_WRN("MIPI-DSI suspend failed: %d", ret);
 	}
 
-	/* 1 s idle → stop1/stop2 residency → SLEEP_DEEP on Apollo510. */
+#if DT_NODE_HAS_STATUS_OKAY(DT_CHOSEN(ambiq_psram))
+	scene_gap_suspend_psram();
+#endif
+
+	/* 1 s idle → stop1/stop2 residency → SLEEP_DEEP; wake via kernel timer. */
 	k_msleep(SCENE_GAP_MS);
+
+	/* Wake order: MSPI → PSRAM → DSI → GPU (reverse of suspend). */
+#if DT_NODE_HAS_STATUS_OKAY(DT_CHOSEN(ambiq_psram))
+	scene_gap_resume_psram();
+#endif
 
 	ret = pm_device_action_run(mipi_dsi, PM_DEVICE_ACTION_RESUME);
 	if (ret < 0 && ret != -EALREADY) {
@@ -194,7 +265,7 @@ int main(void)
 	const struct device *display_dev = DEVICE_DT_GET(DISPLAY_NODE);
 
 	printk("NemaGFX LVGL power benchmarks started\n");
-	printk("Per-scene run, then %d ms GPU/DSI/CPU deep idle before next scene\n",
+	printk("Per-scene run, then %d ms GPU/DSI/PSRAM/CPU deep idle before next scene\n",
 	       SCENE_GAP_MS);
 
 	if (!device_is_ready(display_dev)) {
