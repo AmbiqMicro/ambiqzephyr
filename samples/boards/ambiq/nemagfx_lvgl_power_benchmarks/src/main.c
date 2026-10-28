@@ -27,10 +27,15 @@
 #include <zephyr/sys/libc-hooks.h>
 #include <zephyr/sys/printk-hooks.h>
 
-#include <lv_demos.h>
 #include <lvgl.h>
 #include <lvgl_mem.h>
 #include <lvgl_zephyr.h>
+
+/* Sample-local fork (src/benchmark) with scene-gap APIs; include before lv_demos.h
+ * so LV_DEMO_BENCHMARK_H is already defined and the module header is skipped.
+ */
+#include "benchmark/lv_demo_benchmark.h"
+#include <lv_demos.h>
 
 #include "nema_sys_defs.h"
 

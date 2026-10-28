@@ -17,6 +17,8 @@ power trimming follows ``nemagfx_power_watchface``.
 * When a scene finishes, the GPU is deep-slept and the CPU idles for
   **1 second** (``SLEEP_DEEP`` via ``stop1``/``stop2``), then the next
   scene starts. The last frame stays on the panel during the gap.
+  Scene-gap hooks live in a sample-local fork of ``lv_demo_benchmark``
+  under ``src/benchmark/`` (the LVGL module is unchanged).
 * Unused board peripherals (USB, SDIO, crypto, touch I2C, LEDs, buttons,
   WDT, …) left ``status = "disabled"``. MSPI/PSRAM stay enabled where LVGL
   buffers need them.
