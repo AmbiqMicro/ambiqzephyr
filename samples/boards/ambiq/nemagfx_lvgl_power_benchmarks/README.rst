@@ -10,23 +10,19 @@ Overview
 This sample runs the upstream LVGL ``demo_benchmark`` workload (same as
 ``sample.modules.lvgl.demo_benchmark``) on Apollo510 EVBs with the
 ``ap510_disp`` shield, using Ambiq NemaGFX draw acceleration. Board-level
-power trimming follows ``nemagfx_power_watchface``, but **frame-level**
-GPU/MIPI-DSI power cycling does **not** — continuous LVGL refresh hangs the
-panel mid-scene if those blocks are powered down every frame (observed on
-the logo wallpaper / rotated-image scenes).
+power trimming follows ``nemagfx_power_watchface``.
 
+* Each benchmark scene runs with GPU/DSI powered (continuous per-frame
+  GPU/DSI power-cycling hangs the panel mid-scene).
+* When a scene finishes, the GPU is deep-slept and the CPU idles for
+  **1 second** (``SLEEP_DEEP`` via ``stop1``/``stop2``), then the next
+  scene starts. The last frame stays on the panel during the gap.
 * Unused board peripherals (USB, SDIO, crypto, touch I2C, LEDs, buttons,
   WDT, …) left ``status = "disabled"``. MSPI/PSRAM stay enabled where LVGL
   buffers need them.
 * Boot banner on UART, then the console is suspended for current measurement.
-* Tickless idle + default PM policy: ``stop0`` is ``suspend-to-idle``
-  (``SLEEP_NORMAL``) for short gaps between LVGL frames.
-  ``stop1``/``stop2`` (``SLEEP_DEEP``) require a long idle residency.
-* GPU and MIPI-DSI stay powered (``CONFIG_LV_AMBIQ_GPU_POWER_SAVE=n``, no
-  MIPI-DSI runtime PM enable). Use ``nemagfx_power_watchface`` to measure
-  1 Hz GPU/DSI cycling instead.
-* When ``demo_benchmark`` finishes (~1 minute), the sample restarts it so
-  the panel keeps animating for sustained power measurement.
+* When ``demo_benchmark`` finishes, the sample restarts it so measurement
+  can continue.
 
 Requirements
 ************

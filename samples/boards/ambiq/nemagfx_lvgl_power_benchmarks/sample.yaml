@@ -1,6 +1,6 @@
 sample:
   name: NemaGFX LVGL Power Benchmarks
-  description: LVGL demo_benchmark with GPU/display power cycling on Apollo510
+  description: LVGL demo_benchmark with 1s deep-idle gap between scenes on Apollo510
 tests:
   sample.boards.ambiq.nemagfx_lvgl_power_benchmarks:
     tags:

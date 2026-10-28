@@ -16,6 +16,7 @@ target_sources(app PRIVATE ${app_sources})
 
 target_include_directories(app PRIVATE
 	${LVGL_DIR}/demos/
+	${ZEPHYR_HAL_AMBIQ_MODULE_DIR}/components/graphics/NemaGFX_SDK/port
 )
 
 # Benchmark demo also drives the widgets slideshow (needs LV_USE_DEMO_WIDGETS).
