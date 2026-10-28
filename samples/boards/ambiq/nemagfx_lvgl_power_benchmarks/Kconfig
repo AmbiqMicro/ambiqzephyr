@@ -1,0 +1,15 @@
+# Copyright (c) 2026 Ambiq Micro Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+config LV_Z_DEMO_BENCHMARK
+	bool
+	default y
+	select LV_USE_DEMO_BENCHMARK
+	select LV_USE_DEMO_WIDGETS
+	imply LV_USE_PERF_MONITOR
+	imply LV_USE_SYSMON
+	help
+	  Build the upstream LVGL benchmarking demo (same as
+	  sample.modules.lvgl.demo_benchmark).
+
+source "Kconfig.zephyr"

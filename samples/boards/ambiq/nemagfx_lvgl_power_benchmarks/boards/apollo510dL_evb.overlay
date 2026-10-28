@@ -1,0 +1,130 @@
+/*
+ * Copyright (c) 2026 Ambiq Micro Inc.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * LVGL power benchmarks on Apollo510dL EVB + ap510_disp.
+ * Keep MSPI0 / APS256 PSRAM (LVGL + Nema heaps). Disable touch on i2c1.
+ * Also clear zephyr,pm-device-runtime-auto on MSPI/PSRAM like demos overlay.
+ */
+
+&cpu0 {
+	cpu-power-states = <&stop0 &stop1 &stop2>;
+};
+
+&{/cpus/power-states} {
+	stop0: stop0 {
+		compatible = "zephyr,power-state";
+		power-state-name = "suspend-to-idle";
+		substate-id = <1>;
+		min-residency-us = <300>;
+		exit-latency-us = <50>;
+	};
+
+	stop1: stop1 {
+		compatible = "zephyr,power-state";
+		power-state-name = "suspend-to-ram";
+		substate-id = <2>;
+		min-residency-us = <700>;
+		exit-latency-us = <300>;
+	};
+
+	stop2: stop2 {
+		compatible = "zephyr,power-state";
+		power-state-name = "suspend-to-ram";
+		substate-id = <3>;
+		min-residency-us = <1000>;
+		exit-latency-us = <400>;
+	};
+};
+
+/ {
+	leds {
+		status = "disabled";
+	};
+
+	buttons {
+		status = "disabled";
+	};
+
+	/delete-node/ lvgl_pointer;
+
+	chosen {
+		/delete-property/ zephyr,uart-mcumgr;
+		/delete-property/ zephyr,shell-uart;
+		/delete-property/ zephyr,uart-pipe;
+		/delete-property/ zephyr,crc;
+		/delete-property/ zephyr,entropy;
+		/delete-property/ zephyr,touch;
+	};
+};
+
+&chsc5x {
+	status = "disabled";
+};
+
+&i2c1 {
+	status = "disabled";
+};
+
+&i2c2 {
+	status = "disabled";
+};
+
+&uart0 {
+	status = "okay";
+};
+
+&itm {
+	status = "disabled";
+	/delete-property/ pinctrl-0;
+	/delete-property/ pinctrl-names;
+};
+
+&wdt0 {
+	status = "disabled";
+};
+
+&mspi0 {
+	/delete-property/ zephyr,pm-device-runtime-auto;
+
+	aps25616ba: aps_z8@0 {
+		/delete-property/ zephyr,pm-device-runtime-auto;
+	};
+};
+
+&sdio0 {
+	status = "disabled";
+
+	mmc {
+		status = "disabled";
+	};
+};
+
+&sdio1 {
+	status = "disabled";
+};
+
+&usb {
+	status = "disabled";
+};
+
+&pdm0 {
+	status = "disabled";
+};
+
+&i2s0 {
+	status = "disabled";
+};
+
+&crc32 {
+	status = "disabled";
+};
+
+&cc312_aes {
+	status = "disabled";
+};
+
+&trng {
+	status = "disabled";
+};

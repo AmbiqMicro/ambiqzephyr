@@ -1,0 +1,25 @@
+sample:
+  name: NemaGFX LVGL Power Benchmarks
+  description: LVGL demo_benchmark with GPU/display power cycling on Apollo510
+tests:
+  sample.boards.ambiq.nemagfx_lvgl_power_benchmarks:
+    tags:
+      - display
+      - gpu
+      - lvgl
+      - pm
+    modules:
+      - lvgl
+    platform_allow:
+      - apollo510_evb
+      - apollo510b_evb
+      - apollo510dL_evb
+    extra_args: SHIELD=ap510_disp
+    filter: dt_chosen_enabled("zephyr,display") and dt_chosen_enabled("ambiq,gpu")
+    harness: console
+    harness_config:
+      fixture: fixture_display
+      type: one_line
+      regex:
+        - "NemaGFX LVGL power benchmarks started"
+    timeout: 120
