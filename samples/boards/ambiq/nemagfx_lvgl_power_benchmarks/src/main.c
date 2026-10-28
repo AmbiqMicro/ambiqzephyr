@@ -8,12 +8,11 @@
  * @file
  * @brief LVGL demo_benchmark with a 1 s deep-idle gap between scenes.
  *
- * Each demo_benchmark scene runs normally (GPU/DSI stay on — continuous
- * per-frame power-cycling hangs the panel). When a scene finishes, the
- * sample powers down the GPU, lets the CPU enter deep sleep for 1 second
- * (last frame remains on the panel), then wakes and advances to the next
- * scene. Board-level trimming matches nemagfx_power_watchface (unused
- * peripherals off, optional console suspend).
+ * Each demo_benchmark scene runs with GPU/DSI powered (per-frame power
+ * cycling hangs under continuous LVGL). When a scene finishes: suspend
+ * MIPI-DSI (DC+DSI), deep-sleep the GPU, then k_msleep so the CPU can
+ * enter SLEEP_DEEP. Do not touch panel brightness/blanking — backlight is
+ * on a separate rail from VDD_MCU. After 1 s, wake and start the next scene.
  */
 
 #include <stdio.h>
@@ -131,25 +130,50 @@ static void benchmark_restart_cb(const lv_demo_benchmark_summary_t *summary)
 
 static void scene_gap_deep_sleep(void)
 {
+	const struct device *mipi_dsi = DEVICE_DT_GET(DT_BUS(DISPLAY_NODE));
 	uint32_t hal_ret;
+	int ret;
 
 	/*
-	 * Safe to power-cycle the GPU here: LVGL timers are paused and no
-	 * draw/flush is in flight. Leave MIPI-DSI alone so the panel keeps
-	 * the last frame without a high-rate get/put storm.
+	 * Scene timer is already paused. Disable other LVGL timers and give
+	 * the flush thread a moment to finish any in-flight display_write
+	 * before MIPI-DSI is suspended (avoids hang on DSI resume).
+	 */
+	lvgl_lock();
+	lv_timer_enable(false);
+	lvgl_unlock();
+	k_msleep(50);
+
+	/*
+	 * Do not blank / set brightness — panel backlight is not on VDD_MCU.
+	 * Suspend DC+DSI like the watchface idle path so MCU rail can drop.
 	 */
 	hal_ret = nemagfx_power_control(AM_HAL_SYSCTRL_DEEPSLEEP, true);
 	if (hal_ret != AM_HAL_STATUS_SUCCESS) {
 		LOG_WRN("GPU deep sleep failed: %u", hal_ret);
 	}
 
-	/* 1 s idle → stop1/stop2 residency (50/100 ms) → SLEEP_DEEP on Apollo510. */
+	ret = pm_device_action_run(mipi_dsi, PM_DEVICE_ACTION_SUSPEND);
+	if (ret < 0 && ret != -EALREADY) {
+		LOG_WRN("MIPI-DSI suspend failed: %d", ret);
+	}
+
+	/* 1 s idle → stop1/stop2 residency → SLEEP_DEEP on Apollo510. */
 	k_msleep(SCENE_GAP_MS);
+
+	ret = pm_device_action_run(mipi_dsi, PM_DEVICE_ACTION_RESUME);
+	if (ret < 0 && ret != -EALREADY) {
+		LOG_ERR("MIPI-DSI resume failed: %d", ret);
+	}
 
 	hal_ret = nemagfx_power_control(AM_HAL_SYSCTRL_WAKE, true);
 	if (hal_ret != AM_HAL_STATUS_SUCCESS) {
 		LOG_ERR("GPU wake failed: %u", hal_ret);
 	}
+
+	lvgl_lock();
+	lv_timer_enable(true);
+	lvgl_unlock();
 }
 
 static void process_scene_gap_if_pending(void)
@@ -170,7 +194,8 @@ int main(void)
 	const struct device *display_dev = DEVICE_DT_GET(DISPLAY_NODE);
 
 	printk("NemaGFX LVGL power benchmarks started\n");
-	printk("Per-scene run, then %d ms GPU+CPU deep idle before next scene\n", SCENE_GAP_MS);
+	printk("Per-scene run, then %d ms GPU/DSI/CPU deep idle before next scene\n",
+	       SCENE_GAP_MS);
 
 	if (!device_is_ready(display_dev)) {
 		LOG_ERR("Display device %s not ready", display_dev->name);

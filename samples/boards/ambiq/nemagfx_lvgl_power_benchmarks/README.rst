@@ -14,9 +14,10 @@ power trimming follows ``nemagfx_power_watchface``.
 
 * Each benchmark scene runs with GPU/DSI powered (continuous per-frame
   GPU/DSI power-cycling hangs the panel mid-scene).
-* When a scene finishes, the GPU is deep-slept and the CPU idles for
-  **1 second** (``SLEEP_DEEP`` via ``stop1``/``stop2``), then the next
-  scene starts. The last frame stays on the panel during the gap.
+* When a scene finishes, the sample suspends MIPI-DSI (DC+DSI), deep-sleeps
+  the GPU, and lets the CPU idle for **1 second** (``SLEEP_DEEP`` via
+  ``stop1``/``stop2``), then wakes and starts the next scene. Panel
+  brightness/blanking is left alone (backlight is not on VDD_MCU).
   Scene-gap hooks live in a sample-local fork of ``lv_demo_benchmark``
   under ``src/benchmark/`` (the LVGL module is unchanged).
 * Unused board peripherals (USB, SDIO, crypto, touch I2C, LEDs, buttons,
