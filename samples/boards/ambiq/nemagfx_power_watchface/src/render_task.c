@@ -163,11 +163,8 @@ static void icon_change(struct k_timer *timer)
 
 	ARG_UNUSED(timer);
 
+	count = (count + 1U) % 3U;
 	icon_to_draw = icon_array[count];
-	count++;
-	if (count >= 3U) {
-		count = 0;
-	}
 }
 
 void render_task(void *p1, void *p2, void *p3)
