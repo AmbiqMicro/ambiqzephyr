@@ -11,35 +11,31 @@ project(nemagfx_lvgl_power_benchmarks)
 
 set(LVGL_DIR ${ZEPHYR_LVGL_MODULE_DIR})
 
-target_sources(app PRIVATE
-	src/main.c
-	# Sample-local fork of LVGL demo_benchmark with between-scene gap hooks.
-	src/benchmark/lv_demo_benchmark.c
-)
+target_sources(app PRIVATE src/main.c)
 
 target_include_directories(app PRIVATE
-	src
-	src/benchmark
-	${LVGL_DIR}
-	${LVGL_DIR}/demos/
-	${ZEPHYR_HAL_AMBIQ_MODULE_DIR}/components/graphics/NemaGFX_SDK/port
+  src
+  ${LVGL_DIR}
+  ${LVGL_DIR}/demos
+  ${ZEPHYR_HAL_AMBIQ_MODULE_DIR}/components/graphics/NemaGFX_SDK/port
 )
 
-# Benchmark assets + widgets slideshow (LV_USE_DEMO_WIDGETS) still come from LVGL.
+# Upstream LVGL demo_benchmark + widgets slideshow (same as modules/lvgl/demos).
 target_sources(app PRIVATE
-	${LVGL_DIR}/demos/benchmark/assets/img_benchmark_avatar.c
-	${LVGL_DIR}/demos/benchmark/assets/img_benchmark_lvgl_logo_argb.c
-	${LVGL_DIR}/demos/benchmark/assets/img_benchmark_lvgl_logo_rgb.c
-	${LVGL_DIR}/demos/benchmark/assets/lv_font_benchmark_montserrat_12_aligned.c
-	${LVGL_DIR}/demos/benchmark/assets/lv_font_benchmark_montserrat_14_aligned.c
-	${LVGL_DIR}/demos/benchmark/assets/lv_font_benchmark_montserrat_16_aligned.c
-	${LVGL_DIR}/demos/benchmark/assets/lv_font_benchmark_montserrat_18_aligned.c
-	${LVGL_DIR}/demos/benchmark/assets/lv_font_benchmark_montserrat_20_aligned.c
-	${LVGL_DIR}/demos/benchmark/assets/lv_font_benchmark_montserrat_24_aligned.c
-	${LVGL_DIR}/demos/benchmark/assets/lv_font_benchmark_montserrat_26_aligned.c
-	${LVGL_DIR}/demos/widgets/assets/img_clothes.c
-	${LVGL_DIR}/demos/widgets/assets/img_demo_widgets_avatar.c
-	${LVGL_DIR}/demos/widgets/assets/img_demo_widgets_needle.c
-	${LVGL_DIR}/demos/widgets/assets/img_lvgl_logo.c
-	${LVGL_DIR}/demos/widgets/lv_demo_widgets.c
+  ${LVGL_DIR}/demos/benchmark/assets/img_benchmark_avatar.c
+  ${LVGL_DIR}/demos/benchmark/assets/img_benchmark_lvgl_logo_argb.c
+  ${LVGL_DIR}/demos/benchmark/assets/img_benchmark_lvgl_logo_rgb.c
+  ${LVGL_DIR}/demos/benchmark/assets/lv_font_benchmark_montserrat_12_aligned.c
+  ${LVGL_DIR}/demos/benchmark/assets/lv_font_benchmark_montserrat_14_aligned.c
+  ${LVGL_DIR}/demos/benchmark/assets/lv_font_benchmark_montserrat_16_aligned.c
+  ${LVGL_DIR}/demos/benchmark/assets/lv_font_benchmark_montserrat_18_aligned.c
+  ${LVGL_DIR}/demos/benchmark/assets/lv_font_benchmark_montserrat_20_aligned.c
+  ${LVGL_DIR}/demos/benchmark/assets/lv_font_benchmark_montserrat_24_aligned.c
+  ${LVGL_DIR}/demos/benchmark/assets/lv_font_benchmark_montserrat_26_aligned.c
+  ${LVGL_DIR}/demos/benchmark/lv_demo_benchmark.c
+  ${LVGL_DIR}/demos/widgets/assets/img_clothes.c
+  ${LVGL_DIR}/demos/widgets/assets/img_demo_widgets_avatar.c
+  ${LVGL_DIR}/demos/widgets/assets/img_demo_widgets_needle.c
+  ${LVGL_DIR}/demos/widgets/assets/img_lvgl_logo.c
+  ${LVGL_DIR}/demos/widgets/lv_demo_widgets.c
 )

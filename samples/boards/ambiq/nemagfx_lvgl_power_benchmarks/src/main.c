@@ -15,6 +15,9 @@
  * kernel timer wakes the CPU; peripherals are resumed in reverse order
  * before the next scene. Do not touch panel brightness/blanking —
  * backlight is on a separate rail from VDD_MCU.
+ *
+ * Scene gaps are inserted by wrapping the upstream demo_benchmark scene
+ * timer (no LVGL module change, no in-tree fork).
  */
 
 #include <stdio.h>
@@ -33,11 +36,8 @@
 #include <lvgl_mem.h>
 #include <lvgl_zephyr.h>
 
-/* Sample-local fork (src/benchmark) with scene-gap APIs; include before lv_demos.h
- * so LV_DEMO_BENCHMARK_H is already defined and the module header is skipped.
- */
-#include "benchmark/lv_demo_benchmark.h"
 #include <lv_demos.h>
+#include <misc/lv_timer_private.h>
 
 #include "nema_sys_defs.h"
 
@@ -60,6 +60,9 @@ LOG_MODULE_REGISTER(nemagfx_lvgl_power_benchmarks, LOG_LEVEL_INF);
 #define SHUTDOWN_CONSOLE_FOR_POWER_MEAS 1
 
 K_SEM_DEFINE(scene_gap_sem, 0, 1);
+
+static lv_timer_t *scene_timer;
+static lv_timer_cb_t scene_timer_orig_cb;
 
 #if SHUTDOWN_CONSOLE_FOR_POWER_MEAS
 /*
@@ -112,11 +115,51 @@ static void shutdown_console_for_power_meas(void)
 
 /*
  * Called from LVGL timer context (inside lv_timer_handler / lvgl lock).
- * Only signal main — do not sleep or call LVGL advance APIs here.
+ * Only signal main — do not sleep or advance the demo here.
  */
-static void scene_gap_request_cb(void)
+static void scene_timer_wrap_cb(lv_timer_t *timer)
 {
+	lv_timer_pause(timer);
+	scene_timer = timer;
 	k_sem_give(&scene_gap_sem);
+}
+
+/*
+ * demo_benchmark creates its scene timer last (ll head). Wrap that cb so
+ * each scene expiry pauses for a deep-idle gap before the real advance.
+ */
+static void hook_scene_gap_timer(void)
+{
+	lv_timer_t *t = lv_timer_get_next(NULL);
+
+	if (t == NULL) {
+		LOG_ERR("No LVGL timer after demo_benchmark");
+		scene_timer = NULL;
+		scene_timer_orig_cb = NULL;
+		return;
+	}
+
+	if (t->timer_cb == scene_timer_wrap_cb) {
+		scene_timer = t;
+		return;
+	}
+
+	scene_timer_orig_cb = t->timer_cb;
+	scene_timer = t;
+	lv_timer_set_cb(t, scene_timer_wrap_cb);
+}
+
+static bool scene_timer_still_listed(lv_timer_t *timer)
+{
+	lv_timer_t *t = NULL;
+
+	while ((t = lv_timer_get_next(t)) != NULL) {
+		if (t == timer) {
+			return true;
+		}
+	}
+
+	return false;
 }
 
 /*
@@ -129,6 +172,7 @@ static void benchmark_restart_cb(const lv_demo_benchmark_summary_t *summary)
 
 	lv_obj_clean(lv_layer_top());
 	lv_demo_benchmark();
+	hook_scene_gap_timer();
 }
 
 #if DT_NODE_HAS_STATUS_OKAY(DT_CHOSEN(ambiq_psram))
@@ -249,6 +293,8 @@ static void scene_gap_deep_sleep(void)
 
 static void process_scene_gap_if_pending(void)
 {
+	lv_timer_t *t;
+
 	if (k_sem_take(&scene_gap_sem, K_NO_WAIT) != 0) {
 		return;
 	}
@@ -256,7 +302,26 @@ static void process_scene_gap_if_pending(void)
 	scene_gap_deep_sleep();
 
 	lvgl_lock();
-	lv_demo_benchmark_scene_gap_done();
+	t = scene_timer;
+	if (t != NULL && scene_timer_orig_cb != NULL) {
+		scene_timer_orig_cb(t);
+
+		if (scene_timer_still_listed(t)) {
+			/* More scenes remain; wrap cb is still installed. */
+			lv_timer_resume(t);
+			lv_timer_reset(t);
+		} else {
+			/*
+			 * Last scene deleted the timer and end_cb restarted
+			 * the demo (hook_scene_gap_timer already ran there).
+			 */
+			if (scene_timer == t) {
+				scene_timer = NULL;
+				scene_timer_orig_cb = NULL;
+				hook_scene_gap_timer();
+			}
+		}
+	}
 	lvgl_unlock();
 }
 
@@ -274,9 +339,9 @@ int main(void)
 	}
 
 	lvgl_lock();
-	lv_demo_benchmark_set_scene_gap_cb(scene_gap_request_cb);
 	lv_demo_benchmark_set_end_cb(benchmark_restart_cb);
 	lv_demo_benchmark();
+	hook_scene_gap_timer();
 #ifndef CONFIG_LV_Z_RUN_LVGL_ON_WORKQUEUE
 	lv_timer_handler();
 #endif

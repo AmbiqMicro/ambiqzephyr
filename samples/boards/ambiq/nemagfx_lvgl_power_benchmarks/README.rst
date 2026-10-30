@@ -19,9 +19,8 @@ power trimming follows ``nemagfx_power_watchface``.
   for **1 second** (``SLEEP_DEEP`` via ``stop1``/``stop2``). The kernel
   timer wakes the CPU; peripherals resume in reverse order before the next
   scene. Panel brightness/blanking is left alone (backlight is not on
-  VDD_MCU). Scene-gap hooks live in a sample-local fork of
-  ``lv_demo_benchmark`` under ``src/benchmark/`` (the LVGL module is
-  unchanged).
+  VDD_MCU). Between-scene gaps wrap the upstream ``demo_benchmark`` scene
+  timer from ``main.c`` (LVGL module unchanged; no in-tree fork).
 * Unused board peripherals (USB, SDIO, crypto, touch I2C, LEDs, buttons,
   WDT, …) left ``status = "disabled"``. MSPI/PSRAM stay enabled during
   scenes for LVGL assets, and are powered down only in the scene gap.
