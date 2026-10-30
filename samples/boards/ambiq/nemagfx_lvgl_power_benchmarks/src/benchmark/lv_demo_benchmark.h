@@ -1,3 +1,10 @@
+/*
+ * Copyright (c) 2025 LVGL Kft
+ * Copyright (c) 2026 Ambiq Micro Inc.
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
 /**
  * @file lv_demo_benchmark.h
  *
