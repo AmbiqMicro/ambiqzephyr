@@ -46,6 +46,7 @@ struct i2c_ambiq_config {
 	int size;
 	int inst_idx;
 	uint32_t bitrate;
+	uint32_t pm_autosuspend_delay_ms;
 	const struct pinctrl_dev_config *pcfg;
 	void (*irq_config_func)(void);
 };
@@ -326,6 +327,7 @@ config_end:
 static int i2c_ambiq_transfer(const struct device *dev, struct i2c_msg *msgs, uint8_t num_msgs,
 			      uint16_t addr)
 {
+	const struct i2c_ambiq_config *cfg = dev->config;
 	struct i2c_ambiq_data *data = dev->data;
 	int ret = 0;
 
@@ -369,7 +371,11 @@ static int i2c_ambiq_transfer(const struct device *dev, struct i2c_msg *msgs, ui
 
 	i2c_ambiq_pm_policy_state_lock_put(dev);
 
-	(void)pm_device_runtime_put(dev);
+	if (IS_ENABLED(CONFIG_PM_DEVICE_RUNTIME_ASYNC) && (cfg->pm_autosuspend_delay_ms > 0)) {
+		(void)pm_device_runtime_put_async(dev, K_MSEC(cfg->pm_autosuspend_delay_ms));
+	} else {
+		(void)pm_device_runtime_put(dev);
+	}
 
 	return ret;
 }
@@ -605,6 +611,7 @@ static int i2c_ambiq_pm_action(const struct device *dev, enum pm_device_action a
 		.inst_idx =                                                                        \
 			(DT_REG_ADDR(DT_INST_PARENT(n)) - IOM0_BASE) / (IOM1_BASE - IOM0_BASE),    \
 		.bitrate = DT_INST_PROP(n, clock_frequency),                                       \
+		.pm_autosuspend_delay_ms = DT_INST_PROP(n, pm_autosuspend_delay_ms),               \
 		.pcfg = PINCTRL_DT_INST_DEV_CONFIG_GET(n),                                         \
 		.irq_config_func = i2c_irq_config_func_##n,                                        \
 		IF_ENABLED(CONFIG_I2C_AMBIQ_BUS_RECOVERY,                                          \

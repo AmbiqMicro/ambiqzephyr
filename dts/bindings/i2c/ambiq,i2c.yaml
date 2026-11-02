@@ -19,3 +19,10 @@ properties:
     description: |
       GPIO to which the I2C SDA signal is routed. This is only needed for I2C bus recovery
       support.
+
+  pm-autosuspend-delay-ms:
+    type: int
+    default: 0
+    description: |
+      Delay in milliseconds before runtime PM suspends the IOM after a
+      transfer. 0 suspends synchronously at the end of every transfer.
