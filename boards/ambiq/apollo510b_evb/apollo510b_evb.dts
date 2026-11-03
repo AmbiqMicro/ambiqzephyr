@@ -205,6 +205,12 @@
 			/* AP5_12M_CLKREQ, GPIO 136 */
 			clkreq-gpios = <&gpio128_159 8 GPIO_ACTIVE_HIGH>;
 			cm-gpios = <&gpio0_31 15 GPIO_ACTIVE_HIGH>;
+			/*
+			 * Driver issues HCI_Reset inside .setup, then programs
+			 * EM9305 VSCs (BD addr / LL features / TX power / sleep)
+			 * so they are not cleared by the host's later Reset.
+			 */
+			bt-hci-quirks = "no-reset";
 			status = "okay";
 		};
 	};

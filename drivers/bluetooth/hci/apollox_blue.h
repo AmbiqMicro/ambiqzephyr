@@ -90,12 +90,33 @@ int bt_apollo_controller_init(spi_transmit_fun transmit, bt_spi_transceive_fun t
 int bt_apollo_controller_deinit(void);
 
 /**
- * @brief Vendor specific setup before general HCI command sequence for
- * Bluetooth application.
+ * @brief Build a public BD address from the Apollo ChipID.
+ *
+ * Derive from ChipID1 (32-bit) + ChipID0[23:8], then clear U/L and I/G bits
+ * in the most-significant octet (``addr[5] &= 0xFC``).
+ *
+ * Implemented for SOC_APOLLO510B only; other SoCs return -ENOTSUP.
+ *
+ * @param addr Output 6-byte BD address (HCI little-endian order).
  *
  * @return 0 on success or negative error number on failure.
  */
-int bt_apollo_vnd_setup(void);
+int bt_apollo_chipid_public_addr(uint8_t addr[6]);
+
+/**
+ * @brief Vendor-specific EM9305 / Apollo HCI bring-up.
+ *
+ * For SOC_APOLLO510B this runs the EM9305 post-Reset vendor bring-up
+ * (requires board ``bt-hci-quirks = "no-reset"`` so Zephyr skips a second
+ * host Reset): HCI_Reset → set public BD addr → read native LE features →
+ * set local features VSC (masked) → default TX power → sleep option.
+ *
+ * @param public_addr 6-byte public BD address to program after Reset
+ *                    (SOC_APOLLO510B). May be NULL on other SoCs.
+ *
+ * @return 0 on success or negative error number on failure.
+ */
+int bt_apollo_vnd_setup(const uint8_t *public_addr);
 
 /**
  * @brief Set the controller public BD address via a vendor-specific HCI

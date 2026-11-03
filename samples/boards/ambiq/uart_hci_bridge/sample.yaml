@@ -5,6 +5,7 @@ tests:
   sample.boards.ambiq.uart_hci_bridge:
     platform_allow:
       - apollo330mP_evb
+      - apollo510b_evb
       - apollo510dL_evb
       - apollo510L_eb
     tags:

@@ -10,6 +10,8 @@
 
 #define DT_DRV_COMPAT ambiq_bt_hci_spi
 
+#include <string.h>
+
 #include <zephyr/init.h>
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/drivers/spi.h>
@@ -693,23 +695,27 @@ static int bt_apollo_setup(const struct device *dev, const struct bt_hci_setup_p
 {
 	int ret;
 
+	ARG_UNUSED(dev);
+
 #if (CONFIG_SOC_APOLLO510B)
+	uint8_t public_addr[6];
+
 	if ((params != NULL) && !bt_addr_eq(&params->public_addr, BT_ADDR_ANY)) {
-		ret = bt_apollo_set_public_addr(params->public_addr.val);
+		memcpy(public_addr, params->public_addr.val, sizeof(public_addr));
+	} else {
+		ret = bt_apollo_chipid_public_addr(public_addr);
 		if (ret) {
 			return ret;
 		}
 	}
+
+	ret = bt_apollo_vnd_setup(public_addr);
 #else
 	ARG_UNUSED(params);
+	ret = bt_apollo_vnd_setup(NULL);
 #endif /* CONFIG_SOC_APOLLO510B */
 
-	ret = bt_apollo_vnd_setup();
-	if (ret != 0) {
-		return ret;
-	}
-
-	return 0;
+	return ret;
 }
 
 static DEVICE_API(bt_hci, drv) = {

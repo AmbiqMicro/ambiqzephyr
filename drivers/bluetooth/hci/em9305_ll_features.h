@@ -48,12 +48,13 @@ extern "C" {
 #define HCI_LE_SUP_FEAT_PRIVACY              UINT64_C(0x0000000000000040) /* bit  6 */
 #define HCI_LE_SUP_FEAT_EXT_SCAN_FILT_POLICY UINT64_C(0x0000000000000080) /* bit  7 */
 
-#define HCI_LE_SUP_FEAT_LE_2M_PHY               UINT64_C(0x0000000000000100) /* bit  8 */
-#define HCI_LE_SUP_FEAT_STABLE_MOD_IDX_RECEIVER UINT64_C(0x0000000000000400) /* bit 10 */
-#define HCI_LE_SUP_FEAT_LE_CODED_PHY            UINT64_C(0x0000000000000800) /* bit 11 */
-#define HCI_LE_SUP_FEAT_LE_EXT_ADV              UINT64_C(0x0000000000001000) /* bit 12 */
-#define HCI_LE_SUP_FEAT_LE_PER_ADV              UINT64_C(0x0000000000002000) /* bit 13 */
-#define HCI_LE_SUP_FEAT_CH_SEL_2                UINT64_C(0x0000000000004000) /* bit 14 */
+#define HCI_LE_SUP_FEAT_LE_2M_PHY                  UINT64_C(0x0000000000000100) /* bit  8 */
+#define HCI_LE_SUP_FEAT_STABLE_MOD_IDX_TRANSMITTER UINT64_C(0x0000000000000200) /* bit  9 */
+#define HCI_LE_SUP_FEAT_STABLE_MOD_IDX_RECEIVER    UINT64_C(0x0000000000000400) /* bit 10 */
+#define HCI_LE_SUP_FEAT_LE_CODED_PHY               UINT64_C(0x0000000000000800) /* bit 11 */
+#define HCI_LE_SUP_FEAT_LE_EXT_ADV                 UINT64_C(0x0000000000001000) /* bit 12 */
+#define HCI_LE_SUP_FEAT_LE_PER_ADV                 UINT64_C(0x0000000000002000) /* bit 13 */
+#define HCI_LE_SUP_FEAT_CH_SEL_2                   UINT64_C(0x0000000000004000) /* bit 14 */
 
 #define HCI_LE_SUP_FEAT_MIN_NUN_USED_CHAN UINT64_C(0x0000000000010000) /* bit 16 */
 
@@ -87,10 +88,13 @@ extern "C" {
 	 HCI_LE_SUP_FEAT_LE_PING | HCI_LE_SUP_FEAT_DATA_LEN_EXT | HCI_LE_SUP_FEAT_PRIVACY |        \
 	 HCI_LE_SUP_FEAT_EXT_SCAN_FILT_POLICY)
 
+/*
+ * Stable Modulation Index Tx (bit 9) and Rx (bit 10) are not supported on
+ * EM9305 (vendor-confirmed); deliberately omitted from the advertised mask.
+ */
 #define LL_FEATURES_BYTE1                                                                          \
-	(HCI_LE_SUP_FEAT_LE_2M_PHY | HCI_LE_SUP_FEAT_STABLE_MOD_IDX_RECEIVER |                     \
-	 HCI_LE_SUP_FEAT_LE_CODED_PHY | HCI_LE_SUP_FEAT_LE_EXT_ADV | HCI_LE_SUP_FEAT_LE_PER_ADV |  \
-	 HCI_LE_SUP_FEAT_CH_SEL_2)
+	(HCI_LE_SUP_FEAT_LE_2M_PHY | HCI_LE_SUP_FEAT_LE_CODED_PHY | HCI_LE_SUP_FEAT_LE_EXT_ADV |   \
+	 HCI_LE_SUP_FEAT_LE_PER_ADV | HCI_LE_SUP_FEAT_CH_SEL_2)
 
 #define LL_FEATURES_BYTE2 (HCI_LE_SUP_FEAT_MIN_NUN_USED_CHAN)
 
@@ -116,6 +120,10 @@ extern "C" {
 	(HCI_LE_SUP_FEAT_ADV_CODING_SELECTION |                                                    \
 	 HCI_LE_SUP_FEAT_ADV_CODING_SELECTION_HOST_SUPPORT |                                       \
 	 HCI_LE_SUP_FEAT_PER_ADV_WITH_RESP_ADVERTISER | HCI_LE_SUP_FEAT_PER_ADV_WITH_RESP_SCANNER)
+#else
+#define LL_FEATURES_BYTE5                                                                          \
+	(HCI_LE_SUP_FEAT_ADV_CODING_SELECTION | HCI_LE_SUP_FEAT_PER_ADV_WITH_RESP_ADVERTISER |     \
+	 HCI_LE_SUP_FEAT_PER_ADV_WITH_RESP_SCANNER)
 #endif /* EM9305_BT_54 */
 
 #ifdef __cplusplus

@@ -10,6 +10,8 @@
 
 #define DT_DRV_COMPAT ambiq_bt_hci_spi
 
+#include <string.h>
+
 #include <zephyr/init.h>
 #include <zephyr/sys/util.h>
 #include <zephyr/sys/byteorder.h>
@@ -35,6 +37,7 @@ LOG_MODULE_REGISTER(bt_apollox_driver);
 #elif (CONFIG_SOC_SERIES_APOLLO3X)
 #include "am_apollo3_bt_support.h"
 #elif (CONFIG_SOC_APOLLO510B)
+#include <am_mcu_apollo.h>
 #include "am_devices_em9305.h"
 /* Apollo510B supports BT 5.3 and BT 5.4 */
 #define EM9305_BT_53 1
@@ -117,19 +120,26 @@ LOG_MODULE_REGISTER(bt_apollox_driver);
 #define EM9305_RADIO_RECOVERY_ENABLED 0
 #endif
 
+/* Power-control feature bits occupy byte4 bits 1..3 (LE feature bits 33..35). */
+#define EM9305_LL_FEAT_BYTE4_POWER_CTRL_MASK                                                       \
+	((uint8_t)((HCI_LE_SUP_FEAT_POWER_CONTROL_REQUEST | HCI_LE_SUP_FEAT_POWER_CHANGE_IND |     \
+		    HCI_LE_SUP_FEAT_PATH_LOSS_MONITOR) >>                                          \
+		   32))
+
 #if !defined(CONFIG_BT_TRANSMIT_POWER_CONTROL)
-#define EM9305_LL_FEAT_BYTE4_NO_POWER_CTRL ((uint8_t)((LL_FEATURES_BYTE4 >> 32) & ~0x07U))
+#define EM9305_LL_FEAT_BYTE4                                                                       \
+	((uint8_t)((LL_FEATURES_BYTE4 >> 32) & ~EM9305_LL_FEAT_BYTE4_POWER_CTRL_MASK))
 #else
-#define EM9305_LL_FEAT_BYTE4_NO_POWER_CTRL ((uint8_t)(LL_FEATURES_BYTE4 >> 32))
+#define EM9305_LL_FEAT_BYTE4 ((uint8_t)(LL_FEATURES_BYTE4 >> 32))
 #endif
 
-/* 8-byte mask actually sent via VSC 0xFFF2 right after HCI_Reset */
-static const uint8_t em9305_ll_feats[HCI_VSC_SET_LOCAL_SUP_FEAT_CMD_LENGTH] = {
+/* Desired LE feature mask (before AND with controller-native features). */
+static const uint8_t em9305_ll_feats_desired[HCI_VSC_SET_LOCAL_SUP_FEAT_CMD_LENGTH] = {
 	(uint8_t)(LL_FEATURES_BYTE0),
 	(uint8_t)(LL_FEATURES_BYTE1 >> 8),
 	(uint8_t)(LL_FEATURES_BYTE2 >> 16),
 	(uint8_t)(LL_FEATURES_BYTE3 >> 24),
-	EM9305_LL_FEAT_BYTE4_NO_POWER_CTRL,
+	EM9305_LL_FEAT_BYTE4,
 	(uint8_t)(LL_FEATURES_BYTE5 >> 40),
 	0,
 	0,
@@ -223,7 +233,7 @@ void bt_apollo_schedule_radio_recovery(void)
 {
 #if EM9305_HEARTBEAT_ENABLED
 	/* Cancel any pending heartbeat — it will be restarted after bt_enable
-	 * completes and bt_apollo_vnd_setup() runs again.
+	 * completes and bt_apollo_vnd_setup(addr) runs again.
 	 */
 	k_work_cancel_delayable(&em9305_heartbeat_work);
 #endif
@@ -1039,13 +1049,83 @@ static int bt_em9305_send_vsc(uint16_t opcode, uint8_t param_len, const uint8_t 
 #endif /* defined(CONFIG_BT_HCI_RAW) */
 }
 
+#if !defined(CONFIG_BT_HCI_RAW)
+static int bt_em9305_hci_reset(void)
+{
+	int ret = bt_hci_cmd_send_sync(BT_HCI_OP_RESET, NULL, NULL);
+
+	if (ret) {
+		LOG_ERR("EM9305: HCI_Reset failed (%d)", ret);
+	}
+	return ret;
+}
+
+static int bt_em9305_read_le_local_features(uint8_t feats[HCI_VSC_SET_LOCAL_SUP_FEAT_CMD_LENGTH])
+{
+	struct net_buf *rsp;
+	struct bt_hci_rp_le_read_local_features *rp;
+	int ret;
+
+	ret = bt_hci_cmd_send_sync(BT_HCI_OP_LE_READ_LOCAL_FEATURES, NULL, &rsp);
+	if (ret) {
+		LOG_ERR("EM9305: LE_Read_Local_Supported_Features failed (%d)", ret);
+		return ret;
+	}
+
+	rp = (void *)rsp->data;
+	if (rp->status) {
+		LOG_ERR("EM9305: LE_Read_Local_Supported_Features status 0x%02x", rp->status);
+		net_buf_unref(rsp);
+		return -EIO;
+	}
+
+	memcpy(feats, rp->features, HCI_VSC_SET_LOCAL_SUP_FEAT_CMD_LENGTH);
+	net_buf_unref(rsp);
+	return 0;
+}
+#endif /* !CONFIG_BT_HCI_RAW */
+
 /*
- * Push the EM9305 LE local supported features mask.
+ * Push the EM9305 LE local supported features mask: desired & controller-
+ * native features, then force-enable host-support bits as needed.
  */
 static int bt_em9305_set_ll_features(void)
 {
-	int ret = bt_em9305_send_vsc(HCI_VSC_SET_LOCAL_SUP_FEAT_CMD_OPCODE,
-				     HCI_VSC_SET_LOCAL_SUP_FEAT_CMD_LENGTH, em9305_ll_feats);
+	uint8_t masked[HCI_VSC_SET_LOCAL_SUP_FEAT_CMD_LENGTH];
+	int ret;
+
+#if !defined(CONFIG_BT_HCI_RAW)
+	uint8_t native[HCI_VSC_SET_LOCAL_SUP_FEAT_CMD_LENGTH];
+
+	ret = bt_em9305_read_le_local_features(native);
+	if (ret) {
+		return ret;
+	}
+
+	for (uint8_t i = 0U; i < HCI_VSC_SET_LOCAL_SUP_FEAT_CMD_LENGTH; i++) {
+		masked[i] = em9305_ll_feats_desired[i] & native[i];
+	}
+#else
+	memcpy(masked, em9305_ll_feats_desired, sizeof(masked));
+#endif /* !CONFIG_BT_HCI_RAW */
+
+	/*
+	 * Host-support bits are not always advertised by the controller by
+	 * default; re-apply them after the native AND mask.
+	 */
+#if (EM9305_BT_53)
+	masked[4] |= (uint8_t)(HCI_LE_SUP_FEAT_SUBRATING_HOST_SUPPORT >> 32);
+#endif
+#if (EM9305_BT_54)
+	masked[5] |= (uint8_t)(HCI_LE_SUP_FEAT_ADV_CODING_SELECTION_HOST_SUPPORT >> 40);
+#endif
+
+#if !defined(CONFIG_BT_TRANSMIT_POWER_CONTROL)
+	masked[4] &= (uint8_t)~EM9305_LL_FEAT_BYTE4_POWER_CTRL_MASK;
+#endif
+
+	ret = bt_em9305_send_vsc(HCI_VSC_SET_LOCAL_SUP_FEAT_CMD_OPCODE,
+				 HCI_VSC_SET_LOCAL_SUP_FEAT_CMD_LENGTH, masked);
 	if (ret) {
 		LOG_ERR("EM9305: set LL features VSC failed (%d)", ret);
 	}
@@ -1065,7 +1145,39 @@ static int bt_em9305_set_tx_power(int8_t dbm)
 	}
 	return ret;
 }
+
+int bt_apollo_chipid_public_addr(uint8_t addr[6])
+{
+	am_hal_mcuctrl_device_t device;
+	uint32_t status;
+
+	if (addr == NULL) {
+		return -EINVAL;
+	}
+
+	status = am_hal_mcuctrl_info_get(AM_HAL_MCUCTRL_INFO_DEVICEID, &device);
+	if (status != AM_HAL_STATUS_SUCCESS) {
+		LOG_ERR("EM9305: ChipID read failed (0x%08x)", status);
+		return -EIO;
+	}
+
+	memcpy(&addr[0], &device.ui32ChipID1, sizeof(device.ui32ChipID1));
+	addr[4] = (uint8_t)((device.ui32ChipID0 >> 8) & 0xffU);
+	addr[5] = (uint8_t)((device.ui32ChipID0 >> 16) & 0xffU);
+	/* Clear U/L and I/G bits for Android compatibility (IEEE 802-2014). */
+	addr[5] &= 0xfcU;
+
+	return 0;
+}
 #endif /* CONFIG_SOC_APOLLO510B */
+
+#if !(CONFIG_SOC_APOLLO510B)
+int bt_apollo_chipid_public_addr(uint8_t addr[6])
+{
+	ARG_UNUSED(addr);
+	return -ENOTSUP;
+}
+#endif /* !CONFIG_SOC_APOLLO510B */
 
 int bt_apollo_set_public_addr(const uint8_t addr[6])
 {
@@ -1140,14 +1252,36 @@ int bt_apollo_set_conn_tx_power(uint16_t conn_handle, int8_t txpower_dbm)
 #endif /* CONFIG_SOC_APOLLO510B */
 }
 
-int bt_apollo_vnd_setup(void)
+int bt_apollo_vnd_setup(const uint8_t *public_addr)
 {
 	int ret = 0;
 
 #if (CONFIG_SOC_SERIES_APOLLO4X)
+	ARG_UNUSED(public_addr);
 	/* Set the NVDS parameters to BLE controller */
 	ret = bt_apollo_set_nvds();
 #elif (CONFIG_SOC_APOLLO510B)
+	/*
+	 * EM9305 vendor bring-up via bt_hci .setup: HCI_Reset (skipped under
+	 * CONFIG_BT_HCI_RAW), then BD addr / native LE features / local
+	 * features VSC / default TX power. Board uses bt-hci-quirks =
+	 * "no-reset" so the Zephyr host does not issue a second Reset that
+	 * would clear these VSCs.
+	 */
+#if !defined(CONFIG_BT_HCI_RAW)
+	ret = bt_em9305_hci_reset();
+	if (ret) {
+		return ret;
+	}
+#endif /* !CONFIG_BT_HCI_RAW */
+
+	if (public_addr != NULL) {
+		ret = bt_apollo_set_public_addr(public_addr);
+		if (ret) {
+			return ret;
+		}
+	}
+
 	ret = bt_em9305_set_ll_features();
 	if (ret == 0) {
 		ret = bt_em9305_set_tx_power(EM9305_TX_POWER_DEFAULT);
@@ -1176,6 +1310,8 @@ int bt_apollo_vnd_setup(void)
 		k_work_reschedule(&em9305_heartbeat_work, K_MSEC(EM9305_HEARTBEAT_INTERVAL_MS));
 #endif
 	}
+#else
+	ARG_UNUSED(public_addr);
 #endif /* CONFIG_SOC_SERIES_APOLLO4X */
 
 	return ret;

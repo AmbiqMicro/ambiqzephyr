@@ -3,10 +3,11 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  *
- * UART HCI bridge for Apollo510L / Apollo330P Direct Test Mode (DTM).
- * Host UART (H:4 @ 115200, no HW flow control) <-> on-die RSS via HCI IPC.
+ * UART HCI bridge for Ambiq Direct Test Mode (DTM).
+ * Host UART (H:4 @ 115200, no HW flow control) <-> zephyr,bt-hci
+ * (RSS IPC on 510L/330P, EM9305 SPI on apollo510b_evb).
  *
- * Based on samples/bluetooth/hci_uart, with Ambiq IPC .setup invoked under
+ * Based on samples/bluetooth/hci_uart, with Ambiq bt_hci_setup() under
  * CONFIG_BT_HCI_RAW.
  */
 
@@ -47,10 +48,10 @@ static K_FIFO_DEFINE(rx_queue);
 #define H4_EVT 0x04
 #define H4_ISO 0x05
 
-#define ST_IDLE     0
-#define ST_HDR      1
-#define ST_PAYLOAD  2
-#define ST_DISCARD  3
+#define ST_IDLE    0
+#define ST_HDR     1
+#define ST_PAYLOAD 2
+#define ST_DISCARD 3
 
 #define H4_DISCARD_LEN 33
 
@@ -99,8 +100,7 @@ static void rx_isr(void)
 	static int remaining;
 	static uint8_t state;
 	static uint8_t type;
-	static uint8_t hdr_buf[MAX(sizeof(struct bt_hci_cmd_hdr),
-				   sizeof(struct bt_hci_acl_hdr))];
+	static uint8_t hdr_buf[MAX(sizeof(struct bt_hci_cmd_hdr), sizeof(struct bt_hci_acl_hdr))];
 	int read;
 
 	do {
@@ -121,8 +121,8 @@ static void rx_isr(void)
 				       remaining);
 			remaining -= read;
 			if (remaining == 0) {
-				buf = bt_buf_get_tx(bt_buf_type_from_h4(type, BT_BUF_OUT), K_NO_WAIT,
-						    NULL, 0);
+				buf = bt_buf_get_tx(bt_buf_type_from_h4(type, BT_BUF_OUT),
+						    K_NO_WAIT, NULL, 0);
 				if (!buf) {
 					LOG_ERR("No TX buffers");
 					state = ST_IDLE;

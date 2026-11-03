@@ -234,7 +234,7 @@ static int hci_vs_cmd_send_sync(uint16_t opcode, const void *param, size_t param
 
 	return 0;
 }
-#else /* !CONFIG_BT_HCI_RAW */
+#else  /* !CONFIG_BT_HCI_RAW */
 bool apollo_ipc_vsc_cc_consume(uint16_t opcode, uint8_t status)
 {
 	ARG_UNUSED(opcode);
@@ -367,7 +367,7 @@ static int apollo_330p_510l_send_nvds_and_pre_reset_vs(const struct device *dev,
 
 	return 0;
 }
-#else /* !(CONFIG_SOC_APOLLO510L || CONFIG_SOC_APOLLO330P) */
+#else  /* !(CONFIG_SOC_APOLLO510L || CONFIG_SOC_APOLLO330P) */
 bool apollo_ipc_vsc_cc_consume(uint16_t opcode, uint8_t status)
 {
 	ARG_UNUSED(opcode);
