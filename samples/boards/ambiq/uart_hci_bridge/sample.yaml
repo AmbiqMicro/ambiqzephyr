@@ -1,0 +1,18 @@
+sample:
+  name: Ambiq UART HCI Bridge (DTM)
+
+tests:
+  sample.boards.ambiq.uart_hci_bridge:
+    platform_allow:
+      - apollo330mP_evb
+      - apollo510dL_evb
+      - apollo510L_eb
+    tags:
+      - bluetooth
+      - uart
+      - ambiq
+    harness: console
+    harness_config:
+      type: one_line
+      regex:
+        - "UART HCI bridge ready"
