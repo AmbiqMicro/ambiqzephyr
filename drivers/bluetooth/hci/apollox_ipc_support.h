@@ -7,6 +7,7 @@
 #ifndef ZEPHYR_DRIVERS_BLUETOOTH_HCI_APOLLOX_IPC_SUPPORT_H_
 #define ZEPHYR_DRIVERS_BLUETOOTH_HCI_APOLLOX_IPC_SUPPORT_H_
 
+#include <stdbool.h>
 #include <stdint.h>
 #include <zephyr/bluetooth/addr.h>
 #include <zephyr/bluetooth/hci_types.h>
@@ -160,5 +161,16 @@ typedef enum {
 int apollo_330p_510l_vsc_set_bd_address(const bt_addr_t *addr);
 int apollo_330p_510l_vsc_get_conn_event_counter(uint16_t conn_handle);
 int apollo_330p_510l_vsc_get_dtm_rssi(void);
+
+/**
+ * @brief Observe an HCI Command Complete for Ambiq IPC vendor setup under RAW.
+ *
+ * When @kconfig{CONFIG_BT_HCI_RAW} is enabled, vendor commands issued from
+ * ``bt_ipc_setup()`` cannot use the host ``bt_hci_cmd_send_sync()`` waiter.
+ * The IPC RX path calls this helper so those setup commands can pace on
+ * Command Complete. Returns true when the event was consumed by a pending
+ * setup wait (caller should not forward it to the RAW host queue).
+ */
+bool apollo_ipc_vsc_cc_consume(uint16_t opcode, uint8_t status);
 
 #endif /* ZEPHYR_DRIVERS_BLUETOOTH_HCI_APOLLOX_IPC_SUPPORT_H_ */

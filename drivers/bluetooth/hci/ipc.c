@@ -19,6 +19,9 @@
 #if defined(CONFIG_SOC_APOLLO510L) || defined(CONFIG_SOC_APOLLO330P)
 #include <am_rss_mgr.h>
 #endif
+#if defined(CONFIG_BT_AMBIQ_HCI_IPC)
+#include "apollox_ipc_support.h"
+#endif
 
 #define LOG_LEVEL CONFIG_BT_HCI_DRIVER_LOG_LEVEL
 #include <zephyr/logging/log.h>
@@ -249,6 +252,24 @@ static void bt_ipc_rx(const struct device *dev, const uint8_t *data, size_t len)
 
 	switch (pkt_indicator) {
 	case BT_HCI_H4_EVT:
+#if defined(CONFIG_BT_AMBIQ_HCI_IPC) && defined(CONFIG_BT_HCI_RAW)
+		/*
+		 * Under HCI RAW, Ambiq IPC vendor setup paces on Command Complete
+		 * without the host stack. Consume matching CCs here so they are not
+		 * forwarded to the UART bridge queue during bring-up.
+		 *
+		 * Layout: [evt][len][ncmd][opcode le16][status...]
+		 */
+		if ((remaining >= 6U) && (data[0] == BT_HCI_EVT_CMD_COMPLETE)) {
+			uint16_t opcode = sys_get_le16(&data[3]);
+			uint8_t status = data[5];
+
+			if (apollo_ipc_vsc_cc_consume(opcode, status)) {
+				LOG_DBG("Consumed setup CC for opcode 0x%04x", opcode);
+				return;
+			}
+		}
+#endif /* CONFIG_BT_AMBIQ_HCI_IPC && CONFIG_BT_HCI_RAW */
 		buf = bt_ipc_evt_recv(data, remaining);
 		break;
 

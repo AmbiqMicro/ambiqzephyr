@@ -12,8 +12,12 @@
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/drivers/bluetooth.h>
 #include <zephyr/bluetooth/addr.h>
+#include <zephyr/bluetooth/buf.h>
 #include <zephyr/bluetooth/hci.h>
 #include <zephyr/bluetooth/hci_types.h>
+#if defined(CONFIG_BT_HCI_RAW)
+#include <zephyr/bluetooth/hci_raw.h>
+#endif
 #include <zephyr/net_buf.h>
 #include <string.h>
 
@@ -149,17 +153,93 @@ static void apollo_330p_510l_build_nvds_cfg(uint8_t *p, const bt_addr_t *addr)
 				       APOLLO_330P_510L_OSC_WAKEUP_TIME_US);
 	apollo_330p_510l_nvds_add_le16(p, &o, AMBIQ_NVDS_PARAM_ID_RM_WAKEUP_TIME,
 				       APOLLO_330P_510L_RM_WAKEUP_TIME_US);
+	/*
+	 * HCI RAW / DTM UART bridges have no Ambiq host wake path. Keeping
+	 * controller sleep/LP enabled leaves the RSS deaf to the first HCI
+	 * commands from the tester (e.g. HCI_Reset). Force both off under RAW.
+	 */
+#if defined(CONFIG_BT_HCI_RAW)
+	apollo_330p_510l_nvds_add_u8(p, &o, AMBIQ_NVDS_PARAM_ID_SLEEP_ENABLE, 0);
+	apollo_330p_510l_nvds_add_u8(p, &o, AMBIQ_NVDS_PARAM_ID_LP_ENABLE, 0);
+#else
 	apollo_330p_510l_nvds_add_u8(p, &o, AMBIQ_NVDS_PARAM_ID_SLEEP_ENABLE, 1);
-	apollo_330p_510l_nvds_add_u8(p, &o, AMBIQ_NVDS_PARAM_ID_LE_QOS_ENABLE, 0);
-	apollo_330p_510l_nvds_add_le32(p, &o, AMBIQ_NVDS_PARAM_ID_TRACER_CONFIG,
-				       APOLLO_330P_510L_TRACER_CONFIG);
 #if defined(CONFIG_BT_AMBIQ_RSS_LP)
 	apollo_330p_510l_nvds_add_u8(p, &o, AMBIQ_NVDS_PARAM_ID_LP_ENABLE, 1);
 #else
 	apollo_330p_510l_nvds_add_u8(p, &o, AMBIQ_NVDS_PARAM_ID_LP_ENABLE, 0);
 #endif
+#endif /* CONFIG_BT_HCI_RAW */
+	apollo_330p_510l_nvds_add_u8(p, &o, AMBIQ_NVDS_PARAM_ID_LE_QOS_ENABLE, 0);
+	apollo_330p_510l_nvds_add_le32(p, &o, AMBIQ_NVDS_PARAM_ID_TRACER_CONFIG,
+				       APOLLO_330P_510L_TRACER_CONFIG);
 	__ASSERT_NO_MSG(o <= AMBIQ_NVDS_CFG_PAYLOAD_LEN);
 	memset(&p[o], 0, AMBIQ_NVDS_CFG_PAYLOAD_LEN - o);
+}
+
+#if defined(CONFIG_BT_HCI_RAW)
+#define APOLLO_IPC_VSC_CC_TIMEOUT_MS 1000U
+
+static uint16_t g_ipc_vsc_pending_opcode;
+static uint8_t g_ipc_vsc_cc_status;
+static K_SEM_DEFINE(g_ipc_vsc_cc_done, 0, 1);
+
+bool apollo_ipc_vsc_cc_consume(uint16_t opcode, uint8_t status)
+{
+	if ((opcode != 0U) && (opcode == g_ipc_vsc_pending_opcode)) {
+		g_ipc_vsc_cc_status = status;
+		g_ipc_vsc_pending_opcode = 0U;
+		k_sem_give(&g_ipc_vsc_cc_done);
+		return true;
+	}
+
+	return false;
+}
+
+static int hci_vs_cmd_send_sync(uint16_t opcode, const void *param, size_t param_len)
+{
+	struct net_buf *buf;
+	struct bt_hci_cmd_hdr hdr;
+	int err;
+
+	hdr.opcode = sys_cpu_to_le16(opcode);
+	hdr.param_len = (uint8_t)param_len;
+	buf = bt_buf_get_tx(BT_BUF_CMD, K_NO_WAIT, &hdr, sizeof(hdr));
+	if (!buf) {
+		return -ENOBUFS;
+	}
+	if (param_len > 0U) {
+		net_buf_add_mem(buf, param, param_len);
+	}
+
+	g_ipc_vsc_cc_status = 0xFFU;
+	g_ipc_vsc_pending_opcode = opcode;
+	k_sem_reset(&g_ipc_vsc_cc_done);
+
+	err = bt_send(buf);
+	if (err) {
+		g_ipc_vsc_pending_opcode = 0U;
+		return err;
+	}
+
+	if (k_sem_take(&g_ipc_vsc_cc_done, K_MSEC(APOLLO_IPC_VSC_CC_TIMEOUT_MS)) != 0) {
+		LOG_ERR("IPC VSC 0x%04x command-complete timeout", opcode);
+		g_ipc_vsc_pending_opcode = 0U;
+		return -ETIMEDOUT;
+	}
+
+	if (g_ipc_vsc_cc_status != 0U) {
+		LOG_ERR("IPC VSC 0x%04x rejected, status=0x%02x", opcode, g_ipc_vsc_cc_status);
+		return -EIO;
+	}
+
+	return 0;
+}
+#else /* !CONFIG_BT_HCI_RAW */
+bool apollo_ipc_vsc_cc_consume(uint16_t opcode, uint8_t status)
+{
+	ARG_UNUSED(opcode);
+	ARG_UNUSED(status);
+	return false;
 }
 
 static int hci_vs_cmd_send_sync(uint16_t opcode, const void *param, size_t param_len)
@@ -184,6 +264,7 @@ static int hci_vs_cmd_send_sync(uint16_t opcode, const void *param, size_t param
 
 	return err;
 }
+#endif /* CONFIG_BT_HCI_RAW */
 
 static int apollo_330p_510l_vsc_update_nvds_param(const uint8_t nvds[AMBIQ_NVDS_CFG_PAYLOAD_LEN])
 {
@@ -285,6 +366,13 @@ static int apollo_330p_510l_send_nvds_and_pre_reset_vs(const struct device *dev,
 	}
 
 	return 0;
+}
+#else /* !(CONFIG_SOC_APOLLO510L || CONFIG_SOC_APOLLO330P) */
+bool apollo_ipc_vsc_cc_consume(uint16_t opcode, uint8_t status)
+{
+	ARG_UNUSED(opcode);
+	ARG_UNUSED(status);
+	return false;
 }
 #endif /* CONFIG_SOC_APOLLO510L or CONFIG_SOC_APOLLO330P */
 
