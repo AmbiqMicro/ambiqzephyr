@@ -1,0 +1,44 @@
+# Copyright (c) 2026 Ambiq Micro, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+sample:
+  name: Apollo5 STIMER system timer test
+  description: >
+    Reproduces the zero-tick interrupts, interrupt-locked busy-wait,
+    short-timeout re-fire, lost wake-ups and cancelled-timeout wakes of the
+    original Apollo5 STIMER driver code, and checks the fixed driver,
+    including when it runs out of comparators.
+common:
+  tags:
+    - ambiq
+    - timer
+  timeout: 180
+  harness: console
+tests:
+  sample.boards.ambiq.stimer_test:
+    platform_allow:
+      - apollo510_evb
+      - apollo510b_evb
+      - apollo510dL_evb
+      - apollo330mP_evb
+    integration_platforms:
+      - apollo510_evb
+    harness_config:
+      type: one_line
+      regex:
+        - "STIMER-TEST SUMMARY driver=ambiq_stimer .* B2=PASS B3=INFO B4=PASS B5=PASS
+          B6=PASS B7=PASS"
+  # Checks the test itself on a correct timer (SysTick) under QEMU. QEMU has
+  # no DWT, so B2 is skipped.
+  sample.boards.ambiq.stimer_test.harness_qemu:
+    platform_allow:
+      - qemu_cortex_m3
+    integration_platforms:
+      - qemu_cortex_m3
+    extra_configs:
+      - CONFIG_STIMER_TEST_PHASE_MS=2000
+      - CONFIG_STIMER_TEST_REQUIRE_DWT=n
+    harness_config:
+      type: one_line
+      regex:
+        - "STIMER-TEST SUMMARY .* B2=SKIP B3=INFO B4=PASS B5=PASS B6=PASS B7=PASS"

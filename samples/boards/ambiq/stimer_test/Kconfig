@@ -1,0 +1,20 @@
+# Copyright (c) 2026 Ambiq Micro, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+mainmenu "Apollo5 STIMER test"
+
+config STIMER_TEST_PHASE_MS
+	int "Length of the mixed-load and idle phases, in ms"
+	default 20000
+	help
+	  Phases 1 and 4 run this long; phases 2 and 3 run a quarter of it.
+	  The whole test takes about 2.5 times this value.
+
+config STIMER_TEST_REQUIRE_DWT
+	bool "Fail B2 when the DWT cycle counter cannot time sys_clock_set_timeout()"
+	default y
+	help
+	  Say n only on targets without a DWT cycle counter (QEMU), where B2
+	  is then reported as SKIP.
+
+source "Kconfig.zephyr"

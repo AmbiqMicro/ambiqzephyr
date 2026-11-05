@@ -1,0 +1,22 @@
+/*
+ * Copyright (c) 2026 Ambiq Micro, Inc.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* TIMER0 as an independent watchdog for lost STIMER wake-ups. It runs on
+ * the LFRC, so it does not share the 32 kHz crystal with the STIMER, and it
+ * keeps running while the CPU sleeps in WFI.
+ */
+/ {
+	aliases {
+		stimer-test-wdt = &counter0;
+	};
+};
+
+&timer0 {
+	clk-source = "CLK_SELECT_LFRC";
+
+	counter0: counter {
+		status = "okay";
+	};
+};
