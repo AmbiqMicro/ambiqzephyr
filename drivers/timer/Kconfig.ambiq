@@ -11,3 +11,17 @@ config AMBIQ_STIMER_TIMER
 	select AMBIQ_HAL_USE_STIMER
 	help
 	  Ambiq Apollo stimer driver
+
+config AMBIQ_STIMER_NUM_COMPARATORS
+	int "STIMER comparators used by the system timer"
+	range 2 8
+	default 3
+	depends on AMBIQ_STIMER_TIMER && SOC_SERIES_APOLLO5X
+	help
+	  A COMPARE write takes 3 STIMER clocks to land, and a comparator still
+	  landing is not written again. Each timeout goes to the active
+	  comparator, or the next one that is not landing. If all of them are
+	  still landing, nothing is written and the timeout waits for the
+	  kernel's next request. More comparators cover denser bursts of timer
+	  calls; measure the application to choose. With 2, a burst of timer
+	  calls at 32768 ticks/s left a wake-up 57 ms late in testing.
