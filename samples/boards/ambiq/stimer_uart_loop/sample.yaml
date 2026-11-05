@@ -1,0 +1,25 @@
+# Copyright (c) 2026 Ambiq Micro, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+sample:
+  name: Apollo5 STIMER UART loopback check
+  description: >
+    UART1 at 3 Mbaud looped back through a jumper while threads start,
+    cancel and sleep on timers. Bytes are lost when the system timer keeps
+    interrupts locked longer than the receive FIFO can wait.
+common:
+  tags:
+    - ambiq
+    - timer
+    - uart
+  timeout: 120
+  harness: console
+tests:
+  sample.boards.ambiq.stimer_uart_loop:
+    platform_allow:
+      - apollo330mP_evb
+    harness_config:
+      fixture: uart1_loopback_j8
+      type: one_line
+      regex:
+        - "UART-LOOP SUMMARY .* RESULT=PASS"
