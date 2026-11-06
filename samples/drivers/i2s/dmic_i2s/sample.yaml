@@ -19,6 +19,8 @@ tests:
       - apollo330mP_evb
       - apollo510_evb
     extra_args: SHIELD="ambiq_mikrobus_pdm;ambiq_dmic_click"
+    extra_configs:
+      - CONFIG_I2S_DMIC_INPUT=y
     harness: console
     harness_config:
       fixture: dmic_click

@@ -64,16 +64,16 @@ overnight release build set. Paths are relative to the zephyr repository.
 * ``samples/benchmarks/coremark``
 * ``samples/bluetooth/peripheral``
 * ``samples/boards/ambiq/cc312_root_kdf``
-* ``samples/boards/ambiq/dram_click`` (``-- -DSHIELD=ambiq_mikrobus_spi,mikroe_dram_click``)
+* ``samples/boards/ambiq/dram_click`` (``-- -DSHIELD="ambiq_mikrobus_spi mikroe_dram_click"``)
 * ``samples/boards/ambiq/pm_peripheral_demo``
 * ``samples/cpp/hello_world``
 * ``samples/drivers/adc/adc_dt``
-* ``samples/drivers/audio/dmic`` (``-- -DSHIELD=ambiq_mikrobus_pdm,ambiq_dmic_click``)
+* ``samples/drivers/audio/dmic`` (``-- -DSHIELD="ambiq_mikrobus_pdm ambiq_dmic_click"``)
 * ``samples/drivers/counter/alarm``
 * ``samples/drivers/crc``
 * ``samples/drivers/crypto`` (``-- -DCONFIG_NOCACHE_MEMORY=y``)
 * ``samples/drivers/display`` (``-- -DSHIELD=ap510_disp``)
-* ``samples/drivers/eeprom`` (``-- -DSHIELD=ambiq_mikrobus_i2c,mikroe_eeram_33v_click``)
+* ``samples/drivers/eeprom`` (``-- -DSHIELD="ambiq_mikrobus_i2c mikroe_eeram_33v_click"``)
 * ``samples/drivers/i2s/output``
 * ``samples/drivers/led/pwm``
 * ``samples/drivers/mbox_data``
@@ -108,7 +108,7 @@ overnight release build set. Paths are relative to the zephyr repository.
 * ``tests/crypto/mbedtls_psa``
 * ``tests/crypto/secp256r1`` (``-- -DEXTRA_CONF_FILE=p256-m_raw.conf``)
 * ``tests/drivers/adc/adc_api``
-* ``tests/drivers/audio/dmic_api`` (``-- -DSHIELD=ambiq_mikrobus_pdm,ambiq_dmic_click``)
+* ``tests/drivers/audio/dmic_api`` (``-- -DSHIELD="ambiq_mikrobus_pdm ambiq_dmic_click"``)
 * ``tests/drivers/counter/counter_basic_api``
 * ``tests/drivers/entropy/api``
 * ``tests/drivers/flash/common``
