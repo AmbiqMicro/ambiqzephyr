@@ -100,8 +100,12 @@ LOG_MODULE_REGISTER(bt_apollox_driver);
  */
 #define EM9305_HEARTBEAT_INTERVAL_MS 10000U
 
+/* Heartbeat keep-alive is only useful when the controller is forced awake
+ * (sleep not allowed).  When ALLOW_SLEEP is set the EM9305 may idle itself
+ * between BLE activity, so periodic HCI pings are not needed.
+ */
 #if (CONFIG_SOC_APOLLO510B) && !defined(CONFIG_BT_HCI_RAW) &&                                      \
-	!IS_ENABLED(CONFIG_SOC_AMBIQ_APOLLO5X_BLE_LP)
+	!IS_ENABLED(CONFIG_BT_AMBIQ_EM9305_ALLOW_SLEEP)
 #define EM9305_HEARTBEAT_ENABLED 1
 #else
 #define EM9305_HEARTBEAT_ENABLED 0
@@ -1149,7 +1153,7 @@ int bt_apollo_vnd_setup(void)
 		ret = bt_em9305_set_tx_power(EM9305_TX_POWER_DEFAULT);
 	}
 	if (ret == 0) {
-#if IS_ENABLED(CONFIG_SOC_AMBIQ_APOLLO5X_BLE_LP)
+#if IS_ENABLED(CONFIG_BT_AMBIQ_EM9305_ALLOW_SLEEP)
 		uint32_t st = am_devices_em9305_sleep_set(true);
 
 		if (st != AM_DEVICES_EM9305_STATUS_SUCCESS) {

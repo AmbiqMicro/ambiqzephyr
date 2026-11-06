@@ -80,6 +80,9 @@ config SOC_AMBIQ_APOLLO5X_BLE_LP
 	  Intended for BLE samples with PM enabled; disable for throughput-oriented
 	  builds.
 
+	  Apollo510B EM9305 controller sleep is selected separately via
+	  BT_AMBIQ_EM9305_ALLOW_SLEEP (defaults on when this option is set).
+
 config SOC_AMBIQ_APOLLO510B_BLE_LP_SRAM_NONE
 	bool "Apollo510B BLE LP: DTCM-only RAM (no SSRAM retain)"
 	depends on SOC_AMBIQ_APOLLO5X_BLE_LP && SOC_APOLLO510B

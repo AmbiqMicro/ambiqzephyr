@@ -190,7 +190,7 @@ void bt_apollo_schedule_radio_recovery(void);
  * ping by a full interval from the most recent activity. The ping is only
  * sent after EM9305_HEARTBEAT_INTERVAL_MS of complete HCI silence.
  *
- * Disabled when CONFIG_SOC_AMBIQ_APOLLO5X_BLE_LP is enabled. No-op on SoCs
+ * Disabled when CONFIG_BT_AMBIQ_EM9305_ALLOW_SLEEP is enabled. No-op on SoCs
  * other than Apollo510B (or when CONFIG_BT_HCI_RAW is enabled).
  */
 void bt_apollo_heartbeat_restart(void);
