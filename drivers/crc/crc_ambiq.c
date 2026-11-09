@@ -15,6 +15,7 @@
 #include <zephyr/cache.h>
 #include <zephyr/pm/device.h>
 #include <zephyr/pm/device_runtime.h>
+#include <zephyr/pm/policy.h>
 
 LOG_MODULE_REGISTER(ambiq_hw_crc32, CONFIG_CRC_DRIVER_LOG_LEVEL);
 
@@ -53,6 +54,7 @@ static void crc_ambiq_release(const struct device *dev, struct crc_ctx *ctx)
 
 	am_hal_crc_finalize();
 	ctx->state = CRC_STATE_IDLE;
+	pm_policy_state_all_lock_put();
 	(void)pm_device_runtime_put(dev);
 	k_sem_give(&data->lock);
 }
@@ -103,6 +105,8 @@ static int crc_ambiq_begin(const struct device *dev, struct crc_ctx *ctx)
 		k_sem_give(&data->lock);
 		return -EIO;
 	}
+
+	pm_policy_state_all_lock_get();
 
 	/*
 	 * Seed the hardware accumulator from ctx->seed so callers can run
