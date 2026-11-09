@@ -20,6 +20,7 @@
 		cs-gpios = <&gpio0_31 10 GPIO_ACTIVE_LOW>;
 		clock-frequency = <DT_FREQ_M(1)>;
 		status = "okay";
+
 		/* Need the mirko bus FRAM click board */
 		mb85rs256b: mb85rs256b@0 {
 			status = "okay";
@@ -31,5 +32,4 @@
 			hold-gpios = <&gpio0_31 16 GPIO_ACTIVE_LOW>;
 		};
 	};
-
 };
