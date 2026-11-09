@@ -63,6 +63,7 @@ K_SEM_DEFINE(scene_gap_sem, 0, 1);
 
 static lv_timer_t *scene_timer;
 static lv_timer_cb_t scene_timer_orig_cb;
+static volatile bool benchmark_finished;
 
 #if SHUTDOWN_CONSOLE_FOR_POWER_MEAS
 /*
@@ -124,29 +125,87 @@ static void scene_timer_wrap_cb(lv_timer_t *timer)
 	k_sem_give(&scene_gap_sem);
 }
 
-/*
- * demo_benchmark creates its scene timer last (ll head). Wrap that cb so
- * each scene expiry pauses for a deep-idle gap before the real advance.
- */
-static void hook_scene_gap_timer(void)
+static size_t snapshot_lv_timers(lv_timer_t **out, size_t max)
 {
-	lv_timer_t *t = lv_timer_get_next(NULL);
+	size_t n = 0;
+	lv_timer_t *t = NULL;
 
-	if (t == NULL) {
-		LOG_ERR("No LVGL timer after demo_benchmark");
+	while ((t = lv_timer_get_next(t)) != NULL && n < max) {
+		out[n++] = t;
+	}
+
+	return n;
+}
+
+static bool timer_was_present(lv_timer_t *timer, lv_timer_t *const *list, size_t n)
+{
+	size_t i;
+
+	for (i = 0; i < n; i++) {
+		if (list[i] == timer) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/*
+ * Wrap demo_benchmark's next_scene_timer so each scene expiry pauses for a
+ * deep-idle gap before the real advance.
+ *
+ * Do not assume linked-list head: Sysmon, display refresh, and scene anims
+ * also create timers. Identify the scene timer as the one created by the
+ * just-completed lv_demo_benchmark() call (diff vs @p before).
+ */
+static void hook_scene_gap_timer(lv_timer_t *const *before, size_t before_n)
+{
+	lv_timer_t *t = NULL;
+	lv_timer_t *found = NULL;
+
+	/* Already wrapped (idempotent re-hook). */
+	while ((t = lv_timer_get_next(t)) != NULL) {
+		if (t->timer_cb == scene_timer_wrap_cb) {
+			scene_timer = t;
+			return;
+		}
+	}
+
+	t = NULL;
+	while ((t = lv_timer_get_next(t)) != NULL) {
+		if (timer_was_present(t, before, before_n)) {
+			continue;
+		}
+
+		/*
+		 * demo_benchmark creates one scene timer. If load_scene also
+		 * spawned timers, prefer the 3000 ms scenes[0].scene_time one.
+		 */
+		if (found == NULL || t->period == 3000U) {
+			found = t;
+		}
+	}
+
+	if (found == NULL) {
+		LOG_ERR("demo_benchmark scene timer not found");
 		scene_timer = NULL;
 		scene_timer_orig_cb = NULL;
 		return;
 	}
 
-	if (t->timer_cb == scene_timer_wrap_cb) {
-		scene_timer = t;
-		return;
-	}
+	scene_timer_orig_cb = found->timer_cb;
+	scene_timer = found;
+	lv_timer_set_cb(found, scene_timer_wrap_cb);
+}
 
-	scene_timer_orig_cb = t->timer_cb;
-	scene_timer = t;
-	lv_timer_set_cb(t, scene_timer_wrap_cb);
+static void start_demo_benchmark_with_scene_gap(void)
+{
+	lv_timer_t *before[32];
+	size_t before_n;
+
+	before_n = snapshot_lv_timers(before, ARRAY_SIZE(before));
+	lv_demo_benchmark();
+	hook_scene_gap_timer(before, before_n);
 }
 
 static bool scene_timer_still_listed(lv_timer_t *timer)
@@ -163,16 +222,17 @@ static bool scene_timer_still_listed(lv_timer_t *timer)
 }
 
 /*
- * demo_benchmark finishes all scenes then stops; restart for sustained runs.
- * With an end cb set, the demo skips summary_display().
+ * One full demo_benchmark pass then stop (no restart). With an end cb set,
+ * the demo skips summary_display() so the panel is not left rendering a
+ * results table.
  */
-static void benchmark_restart_cb(const lv_demo_benchmark_summary_t *summary)
+static void benchmark_finished_cb(const lv_demo_benchmark_summary_t *summary)
 {
 	ARG_UNUSED(summary);
 
-	lv_obj_clean(lv_layer_top());
-	lv_demo_benchmark();
-	hook_scene_gap_timer();
+	benchmark_finished = true;
+	scene_timer = NULL;
+	scene_timer_orig_cb = NULL;
 }
 
 #if DT_NODE_HAS_STATUS_OKAY(DT_CHOSEN(ambiq_psram))
@@ -234,16 +294,15 @@ static void scene_gap_resume_psram(void)
 }
 #endif /* DT_NODE_HAS_STATUS_OKAY(DT_CHOSEN(ambiq_psram)) */
 
-static void scene_gap_deep_sleep(void)
+static void scene_gap_suspend_graphics(void)
 {
 	const struct device *mipi_dsi = DEVICE_DT_GET(DT_BUS(DISPLAY_NODE));
 	uint32_t hal_ret;
 	int ret;
 
 	/*
-	 * Scene timer is already paused. Disable other LVGL timers and give
-	 * the flush thread a moment to finish any in-flight display_write
-	 * before MIPI-DSI / PSRAM are suspended (avoids hang on resume).
+	 * Disable LVGL timers and give the flush thread a moment to finish
+	 * any in-flight display_write before MIPI-DSI / PSRAM are suspended.
 	 */
 	lvgl_lock();
 	lv_timer_enable(false);
@@ -267,9 +326,13 @@ static void scene_gap_deep_sleep(void)
 #if DT_NODE_HAS_STATUS_OKAY(DT_CHOSEN(ambiq_psram))
 	scene_gap_suspend_psram();
 #endif
+}
 
-	/* 1 s idle → stop1/stop2 residency → SLEEP_DEEP; wake via kernel timer. */
-	k_msleep(SCENE_GAP_MS);
+static void scene_gap_resume_graphics(void)
+{
+	const struct device *mipi_dsi = DEVICE_DT_GET(DT_BUS(DISPLAY_NODE));
+	uint32_t hal_ret;
+	int ret;
 
 	/* Wake order: MSPI → PSRAM → DSI → GPU (reverse of suspend). */
 #if DT_NODE_HAS_STATUS_OKAY(DT_CHOSEN(ambiq_psram))
@@ -289,6 +352,25 @@ static void scene_gap_deep_sleep(void)
 	lvgl_lock();
 	lv_timer_enable(true);
 	lvgl_unlock();
+}
+
+static void scene_gap_deep_sleep(void)
+{
+	scene_gap_suspend_graphics();
+
+	/* 1 s idle → stop1/stop2 residency → SLEEP_DEEP; wake via kernel timer. */
+	k_msleep(SCENE_GAP_MS);
+
+	scene_gap_resume_graphics();
+}
+
+static void benchmark_final_deep_idle(void)
+{
+	scene_gap_suspend_graphics();
+
+	while (1) {
+		k_msleep(SCENE_GAP_MS);
+	}
 }
 
 static void process_scene_gap_if_pending(void)
@@ -311,15 +393,9 @@ static void process_scene_gap_if_pending(void)
 			lv_timer_resume(t);
 			lv_timer_reset(t);
 		} else {
-			/*
-			 * Last scene deleted the timer and end_cb restarted
-			 * the demo (hook_scene_gap_timer already ran there).
-			 */
-			if (scene_timer == t) {
-				scene_timer = NULL;
-				scene_timer_orig_cb = NULL;
-				hook_scene_gap_timer();
-			}
+			/* Last scene deleted the timer; end_cb marks finished. */
+			scene_timer = NULL;
+			scene_timer_orig_cb = NULL;
 		}
 	}
 	lvgl_unlock();
@@ -339,9 +415,8 @@ int main(void)
 	}
 
 	lvgl_lock();
-	lv_demo_benchmark_set_end_cb(benchmark_restart_cb);
-	lv_demo_benchmark();
-	hook_scene_gap_timer();
+	lv_demo_benchmark_set_end_cb(benchmark_finished_cb);
+	start_demo_benchmark_with_scene_gap();
 #ifndef CONFIG_LV_Z_RUN_LVGL_ON_WORKQUEUE
 	lv_timer_handler();
 #endif
@@ -358,7 +433,7 @@ int main(void)
 	shutdown_console_for_power_meas();
 #endif
 
-	while (1) {
+	while (!benchmark_finished) {
 		process_scene_gap_if_pending();
 
 #ifndef CONFIG_LV_Z_RUN_LVGL_ON_WORKQUEUE
@@ -376,6 +451,9 @@ int main(void)
 		k_msleep(10);
 #endif
 	}
+
+	/* One pass complete — remain suspended for floor measurement. */
+	benchmark_final_deep_idle();
 
 	return 0;
 }

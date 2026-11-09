@@ -25,8 +25,8 @@ power trimming follows ``nemagfx_power_watchface``.
   WDT, …) left ``status = "disabled"``. MSPI/PSRAM stay enabled during
   scenes for LVGL assets, and are powered down only in the scene gap.
 * Boot banner on UART, then the console is suspended for current measurement.
-* When ``demo_benchmark`` finishes, the sample restarts it so measurement
-  can continue.
+* When ``demo_benchmark`` finishes one full pass, the sample stops (no
+  restart) and stays in deep idle for floor measurement.
 
 Requirements
 ************
