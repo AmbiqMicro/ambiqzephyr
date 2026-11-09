@@ -267,17 +267,34 @@ static int i2s_ambiq_init(const struct device *dev)
 }
 
 #if defined(CONFIG_SOC_APOLLO510) || defined(CONFIG_SOC_APOLLO510B)
+static uint32_t i2s_ambiq_syspll_freq;
+
 static int i2s_ambiq_clock_settings_derive(uint32_t i2s_bclk_freq, am_hal_i2s_config_t *hal_cfg)
 {
 	int ret;
 	bool valid_settings_found = false;
+	uint32_t pll_precfg_freq = 0;
 
 	uint32_t clock_divider_pairs[][2] = {{6, 1}, {8, 1}, {6, 3}, {8, 3}};
+
+	am_hal_clkmgr_clock_config_get(AM_HAL_CLKMGR_CLK_ID_SYSPLL, &pll_precfg_freq, 0);
+	if (pll_precfg_freq == i2s_ambiq_syspll_freq) {
+		pll_precfg_freq = 0;
+	}
 
 	ARRAY_FOR_EACH(clock_divider_pairs, i) {
 		uint32_t pll_freq =
 			clock_divider_pairs[i][0] * clock_divider_pairs[i][1] * i2s_bclk_freq;
-		ret = am_hal_clkmgr_clock_config(AM_HAL_CLKMGR_CLK_ID_SYSPLL, pll_freq, NULL);
+		if (pll_precfg_freq != 0) {
+			ret = (pll_precfg_freq == pll_freq) ? AM_HAL_STATUS_SUCCESS
+							    : AM_HAL_STATUS_FAIL;
+		} else {
+			ret = am_hal_clkmgr_clock_config(AM_HAL_CLKMGR_CLK_ID_SYSPLL, pll_freq,
+							 NULL);
+			if (ret == AM_HAL_STATUS_SUCCESS) {
+				i2s_ambiq_syspll_freq = pll_freq;
+			}
+		}
 		if (ret == AM_HAL_STATUS_SUCCESS) {
 			hal_cfg->eClock = (clock_divider_pairs[i][0] == 6)
 						  ? eAM_HAL_I2S_CLKSEL_PLL_FOUT3
