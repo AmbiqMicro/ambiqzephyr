@@ -210,7 +210,7 @@ static int pdm_clock_settings_derive(const struct device *dev, struct dmic_cfg *
 	struct dmic_ambiq_pdm_data *data = dev->data;
 
 	uint32_t osr_table[] = {64, 96, 100, 48, 50, 32, 128};
-	uint32_t freq_table[] = {12288, 16384, 24000, 24576, 27648, 48000};
+	uint32_t freq_table[] = {24576, 12288, 16384, 24000, 27648, 48000};
 
 	uint32_t io_freq, osr, mclk_div, pdma_div, pdm_op_freq = 0, pll_precfg_freq;
 	uint32_t pcm_rate = dev_config->streams->pcm_rate;
