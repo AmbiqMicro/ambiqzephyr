@@ -636,7 +636,7 @@ static int i2c_ambiq_pm_action(const struct device *dev, enum pm_device_action a
 			n, COND_CODE_1(DT_PROP(DT_INST_PARENT(n), dma_mode), (i2c_ambiq_cmdq##n), \
 									    (NULL)),               \
 				COND_CODE_1(DT_PROP(DT_INST_PARENT(n), dma_mode),              \
-					(DT_INST_PROP_OR(n, cmdq_buffer_size, 1024)), (0))),  \
+					(ARRAY_SIZE(i2c_ambiq_cmdq##n)), (0))),  \
 		.dma_mode = DT_PROP(DT_INST_PARENT(n), dma_mode),     \
 		.dev_lock = Z_MUTEX_INITIALIZER(i2c_ambiq_data##n.dev_lock),                       \
 		.transfer_sem = Z_SEM_INITIALIZER(i2c_ambiq_data##n.transfer_sem, 0, 1),           \

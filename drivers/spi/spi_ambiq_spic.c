@@ -649,7 +649,7 @@ static int spi_ambiq_pm_action(const struct device *dev, enum pm_device_action a
 			n, COND_CODE_1(DT_PROP(DT_INST_PARENT(n), dma_mode), (spi_ambiq_cmdq##n),  \
 									    (NULL)),               \
 				COND_CODE_1(DT_PROP(DT_INST_PARENT(n), dma_mode),                 \
-					(DT_INST_PROP_OR(n, cmdq_buffer_size, 1024)), (0))),   \
+					(ARRAY_SIZE(spi_ambiq_cmdq##n)), (0))),   \
 		.dma_mode = DT_PROP(DT_INST_PARENT(n), dma_mode),                         \
 		.dev_lock = Z_MUTEX_INITIALIZER(spi_ambiq_data##n.dev_lock),                       \
 		SPI_CONTEXT_INIT_LOCK(spi_ambiq_data##n, ctx),                                     \
