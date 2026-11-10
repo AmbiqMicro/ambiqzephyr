@@ -621,13 +621,14 @@ static int ambiq_gpio_pin_interrupt_configure(const struct device *dev, gpio_pin
 	}
 
 	if (mode == GPIO_INT_MODE_DISABLED) {
+		k_spinlock_key_t key = k_spin_lock(&data->lock);
+
 		pincfg.GP.cfg_b.eIntDir = AM_HAL_GPIO_PIN_INTDIR_NONE;
 		ret = am_hal_gpio_pinconfig(gpio_pin, pincfg);
 		if (ret) {
+			k_spin_unlock(&data->lock, key);
 			return ret;
 		}
-
-		k_spinlock_key_t key = k_spin_lock(&data->lock);
 
 		data->int_trig_low &= ~BIT(pin);
 		data->int_trig_high &= ~BIT(pin);
