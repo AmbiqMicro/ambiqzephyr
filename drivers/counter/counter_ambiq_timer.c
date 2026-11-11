@@ -22,8 +22,21 @@ LOG_MODULE_REGISTER(ambiq_counter, CONFIG_COUNTER_LOG_LEVEL);
 
 #if defined(CONFIG_SOC_SERIES_APOLLO3X)
 #define SOC_TIMER_BASE CTIMER_BASE
+#define AMBIQ_COUNTER_CLOCK_SOURCE(node_id) DT_ENUM_IDX(node_id, clk_source)
 #elif defined(CONFIG_SOC_SERIES_APOLLO4X) || defined(CONFIG_SOC_SERIES_APOLLO5X)
 #define SOC_TIMER_BASE TIMER_BASE
+/* Map binding enum positions to the selected SoC's HAL clock values. */
+#define AMBIQ_COUNTER_CLOCK_SOURCE(node_id)                                                        \
+	GET_ARG_N(UTIL_INC(DT_ENUM_IDX(node_id, clk_source)), AM_HAL_TIMER_CLOCK_HFRC_DIV4,        \
+		  AM_HAL_TIMER_CLOCK_HFRC_DIV16, AM_HAL_TIMER_CLOCK_HFRC_DIV64,                    \
+		  AM_HAL_TIMER_CLOCK_HFRC_DIV256, AM_HAL_TIMER_CLOCK_HFRC_DIV1024,                 \
+		  AM_HAL_TIMER_CLOCK_HFRC_DIV4K, AM_HAL_TIMER_CLOCK_LFRC,                          \
+		  AM_HAL_TIMER_CLOCK_LFRC_DIV2, AM_HAL_TIMER_CLOCK_LFRC_DIV32,                     \
+		  AM_HAL_TIMER_CLOCK_LFRC_DIV1K, AM_HAL_TIMER_CLOCK_XT,                            \
+		  AM_HAL_TIMER_CLOCK_XT_DIV2, AM_HAL_TIMER_CLOCK_XT_DIV4,                          \
+		  AM_HAL_TIMER_CLOCK_XT_DIV8, AM_HAL_TIMER_CLOCK_XT_DIV16,                         \
+		  AM_HAL_TIMER_CLOCK_XT_DIV32, AM_HAL_TIMER_CLOCK_XT_DIV128,                       \
+		  AM_HAL_TIMER_CLOCK_RTC_100HZ)
 #endif
 static void counter_ambiq_isr(void *arg);
 
@@ -643,6 +656,7 @@ static void counter_ambiq_isr(void *arg)
 	struct counter_ambiq_data *data = dev->data;
 	const struct counter_ambiq_config *cfg = dev->config;
 
+	am_hal_timer_interrupt_disable(AM_HAL_TIMER_MASK(cfg->instance, AM_HAL_TIMER_COMPARE1));
 	am_hal_timer_interrupt_clear(AM_HAL_TIMER_MASK(cfg->instance, AM_HAL_TIMER_COMPARE1));
 	counter_ambiq_get_value(dev, &now);
 
@@ -679,7 +693,7 @@ static void counter_ambiq_isr(void *arg)
 	static const struct counter_ambiq_config counter_config_##idx = {                          \
 		.instance = (DT_REG_ADDR(DT_INST_PARENT(idx)) - SOC_TIMER_BASE) /                  \
 			    DT_REG_SIZE(DT_INST_PARENT(idx)),                                      \
-		.clk_src = DT_ENUM_IDX(DT_INST_PARENT(idx), clk_source),                           \
+		.clk_src = AMBIQ_COUNTER_CLOCK_SOURCE(DT_INST_PARENT(idx)),                        \
 		.counter_info = {.max_top_value = UINT32_MAX,                                      \
 				 .flags = COUNTER_CONFIG_INFO_COUNT_UP,                            \
 				 .channels = 1},                                                   \

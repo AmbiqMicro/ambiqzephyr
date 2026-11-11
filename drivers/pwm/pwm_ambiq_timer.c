@@ -16,6 +16,19 @@
 
 LOG_MODULE_REGISTER(ambiq_timer_pwm, CONFIG_PWM_LOG_LEVEL);
 
+/* Map binding enum positions to the selected SoC's HAL clock values. */
+#define AMBIQ_PWM_CLOCK_SOURCE(node_id)                                                            \
+	GET_ARG_N(UTIL_INC(DT_ENUM_IDX(node_id, clk_source)), AM_HAL_TIMER_CLOCK_HFRC_DIV4,        \
+		  AM_HAL_TIMER_CLOCK_HFRC_DIV16, AM_HAL_TIMER_CLOCK_HFRC_DIV64,                    \
+		  AM_HAL_TIMER_CLOCK_HFRC_DIV256, AM_HAL_TIMER_CLOCK_HFRC_DIV1024,                 \
+		  AM_HAL_TIMER_CLOCK_HFRC_DIV4K, AM_HAL_TIMER_CLOCK_LFRC,                          \
+		  AM_HAL_TIMER_CLOCK_LFRC_DIV2, AM_HAL_TIMER_CLOCK_LFRC_DIV32,                     \
+		  AM_HAL_TIMER_CLOCK_LFRC_DIV1K, AM_HAL_TIMER_CLOCK_XT,                            \
+		  AM_HAL_TIMER_CLOCK_XT_DIV2, AM_HAL_TIMER_CLOCK_XT_DIV4,                          \
+		  AM_HAL_TIMER_CLOCK_XT_DIV8, AM_HAL_TIMER_CLOCK_XT_DIV16,                         \
+		  AM_HAL_TIMER_CLOCK_XT_DIV32, AM_HAL_TIMER_CLOCK_XT_DIV128,                       \
+		  AM_HAL_TIMER_CLOCK_RTC_100HZ)
+
 #if defined(CONFIG_SOC_SERIES_APOLLO4X) || defined(CONFIG_SOC_SERIES_APOLLO5X)
 typedef am_hal_timer_config_t pwm_timer_config_t;
 #endif
@@ -165,27 +178,18 @@ static int ambiq_timer_pwm_set_cycles(const struct device *dev, uint32_t channel
 		return -ENOTSUP;
 	}
 
-	if ((channel == 1) && (config->pincfg->states->pin_cnt == 2)) {
-		am_hal_timer_output_config(config->pincfg->states->pins[1].pin_num,
-					   AM_HAL_TIMER_OUTPUT_TMR0_OUT1 + config->timer_num * 2);
-	} else {
-		am_hal_timer_output_config(config->pincfg->states->pins[0].pin_num,
-					   AM_HAL_TIMER_OUTPUT_TMR0_OUT0 + config->timer_num * 2);
-	}
+	/* CMP1 controls OUT0's low phase; zero keeps OUT0 low. */
+	bool output1 = pulse_cycles != 0;
 
 	if (flags & PWM_POLARITY_INVERTED) {
-		if (pulse_cycles == 0) {
-			/* make pulse cycles greater than period so event never occurs */
-			pulse_cycles = period_cycles + 1;
-		} else {
-			pulse_cycles = period_cycles - pulse_cycles;
-		}
+		output1 = !output1;
+	}
+	uint32_t output = AM_HAL_TIMER_OUTPUT_TMR0_OUT0 + config->timer_num * 2 + output1;
+
+	if ((channel == 1) && (config->pincfg->states->pin_cnt == 2)) {
+		am_hal_timer_output_config(config->pincfg->states->pins[1].pin_num, output);
 	} else {
-		if (pulse_cycles == period_cycles) {
-			--pulse_cycles;
-		} else if (pulse_cycles == 0) {
-			pulse_cycles = 1;
-		}
+		am_hal_timer_output_config(config->pincfg->states->pins[0].pin_num, output);
 	}
 
 	am_hal_timer_clear(config->timer_num);
@@ -230,7 +234,9 @@ static int ambiq_timer_pwm_init(const struct device *dev)
 	pwm_timer_config.eInputClock = config->clock_sel;
 	data->cycles = get_clock_cycles(config->clock_sel);
 
-	am_hal_timer_config(config->timer_num, &pwm_timer_config);
+	if (am_hal_timer_config(config->timer_num, &pwm_timer_config) != AM_HAL_STATUS_SUCCESS) {
+		return -EIO;
+	}
 	am_hal_timer_clear_stop(config->timer_num);
 	am_hal_timer_disable(config->timer_num);
 	return 0;
@@ -251,7 +257,7 @@ static DEVICE_API(pwm, pwm_ambiq_timer_driver_api) = {
 	static const struct pwm_ambiq_timer_config pwm_ambiq_timer_config_##n = {                  \
 		.timer_num = (DT_REG_ADDR(DT_INST_PARENT(n)) - TIMER_BASE) /                       \
 			     DT_REG_SIZE(DT_INST_PARENT(n)),                                       \
-		.clock_sel = DT_ENUM_IDX(DT_INST_PARENT(n), clk_source),                           \
+		.clock_sel = AMBIQ_PWM_CLOCK_SOURCE(DT_INST_PARENT(n)),                            \
 		.pincfg = PINCTRL_DT_INST_DEV_CONFIG_GET(n)};                                      \
                                                                                                    \
 	DEVICE_DT_INST_DEFINE(n, ambiq_timer_pwm_init, NULL, &pwm_ambiq_timer_data_##n,            \
