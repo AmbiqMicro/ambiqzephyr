@@ -580,7 +580,6 @@ static int bt_apollo_send(const struct device *dev, struct net_buf *buf)
 
 	if (buf->len > SPI_MAX_TX_MSG_LEN) {
 		LOG_ERR("Message too long");
-		net_buf_unref(buf);
 		return -EINVAL;
 	}
 
@@ -600,7 +599,6 @@ static int bt_apollo_send(const struct device *dev, struct net_buf *buf)
 		break;
 	default:
 		LOG_ERR("Unsupported type: 0x%02x", h4_type);
-		net_buf_unref(buf);
 		return -EINVAL;
 	}
 
@@ -608,7 +606,6 @@ static int bt_apollo_send(const struct device *dev, struct net_buf *buf)
 	ret = spi_send_packet(buf->data, buf->len);
 	if (ret != 0) {
 		LOG_ERR("SPI send failed: %d", ret);
-		net_buf_unref(buf);
 		return ret;
 	}
 

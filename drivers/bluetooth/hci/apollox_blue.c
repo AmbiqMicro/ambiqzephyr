@@ -937,20 +937,25 @@ static int bt_apollo_set_nvds(void)
 
 	net_buf_add_mem(buf, &am_devices_cooper_nvds[0], HCI_VSC_UPDATE_NVDS_CFG_CMD_LENGTH);
 	ret = bt_send(buf);
+	if (ret) {
+		net_buf_unref(buf);
+		return ret;
+	}
 
-	if (!ret) {
-		/* Give some time to make NVDS take effect in BLE controller */
-		k_sleep(K_MSEC(5));
+	/* Give some time to make NVDS take effect in BLE controller */
+	k_sleep(K_MSEC(5));
 
-		/* Need to send reset command to make the NVDS take effect */
-		hdr.opcode = sys_cpu_to_le16(BT_HCI_OP_RESET);
-		hdr.param_len = 0;
-		buf = bt_buf_get_tx(BT_BUF_CMD, K_NO_WAIT, &hdr, sizeof(hdr));
-		if (!buf) {
-			return -ENOBUFS;
-		}
+	/* Need to send reset command to make the NVDS take effect */
+	hdr.opcode = sys_cpu_to_le16(BT_HCI_OP_RESET);
+	hdr.param_len = 0;
+	buf = bt_buf_get_tx(BT_BUF_CMD, K_NO_WAIT, &hdr, sizeof(hdr));
+	if (!buf) {
+		return -ENOBUFS;
+	}
 
-		ret = bt_send(buf);
+	ret = bt_send(buf);
+	if (ret) {
+		net_buf_unref(buf);
 	}
 #else
 	uint8_t *p;
@@ -1020,6 +1025,7 @@ static int bt_em9305_send_vsc(uint16_t opcode, uint8_t param_len, const uint8_t 
 	ret = bt_send(buf);
 	if (ret) {
 		g_vsc_pending_opcode = 0U;
+		net_buf_unref(buf);
 		return ret;
 	}
 
