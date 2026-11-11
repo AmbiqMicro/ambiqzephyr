@@ -218,6 +218,7 @@ static int hci_vs_cmd_send_sync(uint16_t opcode, const void *param, size_t param
 	err = bt_send(buf);
 	if (err) {
 		g_ipc_vsc_pending_opcode = 0U;
+		net_buf_unref(buf);
 		return err;
 	}
 

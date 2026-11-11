@@ -248,7 +248,6 @@ static int hci_uart_init(void)
 	uart_irq_rx_disable(hci_uart_dev);
 	uart_irq_tx_disable(hci_uart_dev);
 	uart_irq_callback_set(hci_uart_dev, bt_uart_isr);
-	uart_irq_rx_enable(hci_uart_dev);
 
 	return 0;
 }
@@ -295,6 +294,8 @@ int main(void)
 	k_thread_create(&tx_thread_data, tx_thread_stack, K_THREAD_STACK_SIZEOF(tx_thread_stack),
 			tx_thread, NULL, NULL, NULL, K_PRIO_COOP(7), 0, K_NO_WAIT);
 	k_thread_name_set(&tx_thread_data, "HCI uart TX");
+
+	uart_irq_rx_enable(hci_uart_dev);
 
 	LOG_INF("UART HCI bridge ready (%s @ 115200 8N1, no HWFC)", hci_uart_dev->name);
 
