@@ -330,7 +330,9 @@ static int flash_ambiq_erase(const struct device *dev, off_t offset, size_t len)
 		return -EINVAL;
 	}
 #else
-	/* The erase address and length alignment check will be done in HAL.*/
+	if ((len % MIN_WRITE_SIZE) != 0) {
+		return -EINVAL;
+	}
 #endif
 
 	/* Lock device for erase operation - use mutex for priority inheritance */
