@@ -926,13 +926,41 @@ static int mspi_ambiq_dev_config(const struct device         *controller,
 		goto e_return;
 	}
 
+	ret = pinctrl_apply_state(cfg->pcfg, PINCTRL_STATE_START + dev_id->dev_idx);
+	if (ret) {
+		goto e_return;
+	}
+
 	if (param_mask == MSPI_DEVICE_CONFIG_NONE &&
 	    !cfg->mspicfg.sw_multi_periph) {
 		/* Do nothing except obtaining the controller lock */
 		return ret;
 
 	} else if (param_mask != MSPI_DEVICE_CONFIG_ALL) {
-		if ((param_mask & (~(MSPI_DEVICE_CONFIG_FREQUENCY |
+		uint32_t config_mask = param_mask;
+
+		if ((param_mask & MSPI_DEVICE_CONFIG_CPP) &&
+		    dev_cfg->cpp == data->dev_cfg.cpp) {
+			config_mask &= ~MSPI_DEVICE_CONFIG_CPP;
+		}
+		if ((param_mask & MSPI_DEVICE_CONFIG_ENDIAN) &&
+		    dev_cfg->endian == data->dev_cfg.endian) {
+			config_mask &= ~MSPI_DEVICE_CONFIG_ENDIAN;
+		}
+		if ((param_mask & MSPI_DEVICE_CONFIG_CE_POL) &&
+		    dev_cfg->ce_polarity == data->dev_cfg.ce_polarity) {
+			config_mask &= ~MSPI_DEVICE_CONFIG_CE_POL;
+		}
+		if ((param_mask & MSPI_DEVICE_CONFIG_MEM_BOUND) &&
+		    dev_cfg->mem_boundary == data->dev_cfg.mem_boundary) {
+			config_mask &= ~MSPI_DEVICE_CONFIG_MEM_BOUND;
+		}
+		if ((param_mask & MSPI_DEVICE_CONFIG_BREAK_TIME) &&
+		    dev_cfg->time_to_break == data->dev_cfg.time_to_break) {
+			config_mask &= ~MSPI_DEVICE_CONFIG_BREAK_TIME;
+		}
+
+		if ((config_mask & (~(MSPI_DEVICE_CONFIG_FREQUENCY |
 				     MSPI_DEVICE_CONFIG_IO_MODE |
 				     MSPI_DEVICE_CONFIG_CE_NUM |
 				     MSPI_DEVICE_CONFIG_DATA_RATE |
@@ -1165,12 +1193,6 @@ static int mspi_ambiq_dev_config(const struct device         *controller,
 		}
 
 	} else {
-
-		ret = pinctrl_apply_state(cfg->pcfg,
-					  PINCTRL_STATE_START + dev_id->dev_idx);
-		if (ret) {
-			goto e_return;
-		}
 
 		if (memcmp(&data->dev_cfg, dev_cfg, sizeof(struct mspi_dev_cfg)) == 0) {
 			/** Nothing to config */
@@ -1606,6 +1628,24 @@ static int mspi_pio_prepare(const struct device        *controller,
 
 	if (xfer->addr_length != 0) {
 		eAddrCfg = xfer->addr_length - 1;
+	}
+
+	uint8_t rx_dummy = data->hal_dev_cfg.bEmulateDDR ? xfer->rx_dummy * 2 : xfer->rx_dummy;
+	uint8_t tx_dummy = data->hal_dev_cfg.bEmulateDDR ? xfer->tx_dummy * 2 : xfer->tx_dummy;
+
+	if (rx_dummy != data->hal_dev_cfg.ui8TurnAround ||
+	    tx_dummy != data->hal_dev_cfg.ui8WriteLatency) {
+		ret = mspi_xfer_config(controller, xfer);
+		if (ret) {
+			return ret;
+		}
+	}
+
+	ret = am_hal_mspi_control(data->mspiHandle, AM_HAL_MSPI_REQ_PIOMIXED_CONFIG,
+				  &data->hal_dev_cfg.eDeviceConfig);
+	if (ret) {
+		LOG_INST_ERR(MSPI_LOG_HANDLE(controller), "%u, failed to set PIO mode.", __LINE__);
+		return -EHOSTDOWN;
 	}
 
 	data->dev_cfg.addr_length = xfer->addr_length;
