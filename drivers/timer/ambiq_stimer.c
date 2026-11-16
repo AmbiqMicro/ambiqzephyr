@@ -230,11 +230,15 @@ void sys_clock_set_timeout(int32_t ticks, bool idle)
 
 	k_spinlock_key_t key = k_spin_lock(&g_lock);
 	uint32_t delta;
-	uint64_t delta_cycles = (uint64_t)ticks * (uint64_t)CYC_PER_TICK;
+	uint32_t seen = g_tick_elapsed;
 
 	uint32_t now = am_hal_stimer_counter_get();
 
 	update_tick_counter_with_now(now);
+
+	ticks -= (int32_t)(g_tick_elapsed - seen);
+
+	uint64_t delta_cycles = (uint64_t)MAX(ticks, 0) * (uint64_t)CYC_PER_TICK;
 
 	if (delta_cycles > g_remainder) {
 		delta_cycles -= g_remainder;
