@@ -37,15 +37,27 @@ LOG_MODULE_REGISTER(uart_ambiq, CONFIG_UART_LOG_LEVEL);
 #define UART_IO_RESUME_DELAY_US 100
 
 #ifdef CONFIG_UART_ASYNC_API
+/*
+ * TX and RX share one DMA engine. Keep TX on DMA and receive through FIFO
+ * interrupts so both directions can run concurrently.
+ */
+#define UART_AMBIQ_ASYNC_TX_IRQS                                                                   \
+	(AM_HAL_UART_INT_TXCMP | AM_HAL_UART_INT_DMACPRIS | AM_HAL_UART_INT_DMAERIS)
+#define UART_AMBIQ_ASYNC_RX_IRQS                                                                   \
+	(AM_HAL_UART_INT_RX | AM_HAL_UART_INT_RX_TMOUT | AM_HAL_UART_INT_OVER_RUN |                \
+	 AM_HAL_UART_INT_BREAK_ERR | AM_HAL_UART_INT_PARITY_ERR | AM_HAL_UART_INT_FRAME_ERR)
+
 struct uart_ambiq_async_tx {
 	const uint8_t *buf;
 	size_t len;
 	int32_t timeout;
 	struct k_work_delayable timeout_work;
 	bool enabled;
+	bool dma_done;
 };
 
 struct uart_ambiq_async_rx {
+	uint32_t generation; /* Detect an RX restart from a callback. */
 	uint8_t *buf;
 	size_t len;
 	size_t offset;
@@ -63,7 +75,6 @@ struct uart_ambiq_async_data {
 	struct uart_ambiq_async_rx rx;
 	uart_callback_t cb;
 	void *user_data;
-	volatile bool dma_rdy;
 };
 #endif
 
@@ -94,8 +105,6 @@ struct uart_ambiq_data {
 #endif
 	bool tx_poll_trans_on;
 	bool tx_int_trans_on;
-	bool tx_dma_lock_active;
-	bool rx_dma_lock_active;
 };
 
 /*
@@ -460,7 +469,20 @@ static int uart_ambiq_poll_in(const struct device *dev, unsigned char *c)
 	struct uart_ambiq_data *data = dev->data;
 	uint32_t err;
 
+#ifdef CONFIG_UART_ASYNC_API
+	unsigned int key = irq_lock();
+
+	if (data->async.rx.buf != NULL) {
+		irq_unlock(key);
+		return -EBUSY;
+	}
+	/* An async RX stop leaves the receiver disabled. */
+	UARTn(config->inst_idx)->CR_b.RXE = 1;
+#endif
 	if (!uart_ambiq_is_readable(dev)) {
+#ifdef CONFIG_UART_ASYNC_API
+		irq_unlock(key);
+#endif
 		return -1;
 	}
 
@@ -472,6 +494,9 @@ static int uart_ambiq_poll_in(const struct device *dev, unsigned char *c)
 	am_hal_uart_fifo_read(data->uart_handler, c, 1, NULL);
 #endif
 	err = uart_ambiq_reg_rsr_get(config) & UART_AMBIQ_RSR_ERROR_MASK;
+#ifdef CONFIG_UART_ASYNC_API
+	irq_unlock(key);
+#endif
 	return err;
 }
 
@@ -694,6 +719,11 @@ static int uart_ambiq_irq_tx_ready(const struct device *dev)
 
 static void uart_ambiq_irq_rx_enable(const struct device *dev)
 {
+#ifdef CONFIG_UART_ASYNC_API
+	const struct uart_ambiq_config *config = dev->config;
+
+	UARTn(config->inst_idx)->CR_b.RXE = 1;
+#endif
 	uart_ambiq_hal_irq_enable(dev, (AM_HAL_UART_INT_RX | AM_HAL_UART_INT_RX_TMOUT));
 }
 
@@ -745,13 +775,21 @@ static void uart_ambiq_irq_callback_set(const struct device *dev, uart_irq_callb
 {
 	struct uart_ambiq_data *data = dev->data;
 
+#if defined(CONFIG_UART_ASYNC_API) && defined(CONFIG_UART_EXCLUSIVE_API_CALLBACKS)
+	data->async.cb = NULL;
+#endif
 	data->irq_cb = cb;
 	data->irq_cb_data = cb_data;
 }
 #endif /* CONFIG_UART_INTERRUPT_DRIVEN */
 
 #ifdef CONFIG_UART_ASYNC_API
+static void async_timer_stop(struct k_work_delayable *work);
 static void async_user_callback(const struct device *dev, struct uart_event *evt);
+static void uart_ambiq_async_pm_lock(const struct device *dev, bool acquire);
+static int uart_ambiq_async_tx_abort(const struct device *dev);
+static int uart_ambiq_async_rx_disable(const struct device *dev);
+static void uart_ambiq_async_rx_read(const struct device *dev);
 static void uart_ambiq_async_tx_timeout(struct k_work *work);
 static void uart_ambiq_async_rx_timeout(struct k_work *work);
 #endif /* CONFIG_UART_ASYNC_API */
@@ -798,6 +836,8 @@ static int uart_ambiq_init(const struct device *dev)
 
 #if defined(CONFIG_UART_INTERRUPT_DRIVEN) || defined(CONFIG_UART_ASYNC_API)
 	config->irq_config_func(dev);
+#endif
+#ifdef CONFIG_UART_INTERRUPT_DRIVEN
 	data->sw_call_txdrdy = true;
 #endif
 
@@ -807,7 +847,6 @@ static int uart_ambiq_init(const struct device *dev)
 	k_work_init_delayable(&data->async.rx.timeout_work, uart_ambiq_async_rx_timeout);
 	data->async.rx.len = 0;
 	data->async.rx.offset = 0;
-	data->async.dma_rdy = true;
 #endif
 
 end:
@@ -893,6 +932,10 @@ static int uart_ambiq_pm_action(const struct device *dev, enum pm_device_action 
 void uart_ambiq_isr(const struct device *dev)
 {
 	struct uart_ambiq_data *data = dev->data;
+#ifdef CONFIG_UART_ASYNC_API
+	/* Serialize the status snapshot and async state with API calls from other ISRs. */
+	unsigned int key = irq_lock();
+#endif
 	uint32_t status = uart_ambiq_hal_irq_status_get(dev, false);
 
 	uart_ambiq_hal_irq_clear(dev, status);
@@ -921,29 +964,61 @@ void uart_ambiq_isr(const struct device *dev)
 #endif /* CONFIG_UART_INTERRUPT_DRIVEN */
 
 #ifdef CONFIG_UART_ASYNC_API
-	am_hal_uart_interrupt_service(data->uart_handler, status);
+	const struct uart_ambiq_config *config = dev->config;
+	struct uart_ambiq_async_tx *tx = &data->async.tx;
+	struct uart_ambiq_async_rx *rx = &data->async.rx;
+	uint32_t dma_status = status & (AM_HAL_UART_INT_DMACPRIS | AM_HAL_UART_INT_DMAERIS);
 
-	if (status & AM_HAL_UART_INT_TXCMP) {
-		if (data->tx_int_trans_on) {
-			struct uart_event tx_done = {
-				.type = UART_TX_DONE,
-				.data.tx.buf = data->async.tx.buf,
-				.data.tx.len = data->async.tx.len,
-			};
-			async_user_callback(dev, &tx_done);
-			data->tx_int_trans_on = false;
-			data->async.dma_rdy = true;
-			if (data->tx_dma_lock_active) {
-				pm_policy_state_lock_put(PM_STATE_SUSPEND_TO_RAM, PM_ALL_SUBSTATES);
-				data->tx_dma_lock_active = false;
+	if (tx->enabled) {
+		if ((dma_status & AM_HAL_UART_INT_DMAERIS) != 0) {
+			uart_ambiq_async_tx_abort(dev);
+		} else {
+			if (dma_status != 0) {
+				/* HAL would treat RX timeout as an abort of the shared TX DMA. */
+				am_hal_uart_interrupt_service(data->uart_handler, dma_status);
+				tx->dma_done = true;
+			}
+			/* DMA completion can precede the last byte leaving the UART. */
+			if (tx->dma_done && !(uart_ambiq_hal_flags_get(dev) & UART0_FR_BUSY_Msk)) {
+				struct uart_event tx_done = {
+					.type = UART_TX_DONE,
+					.data.tx.buf = data->async.tx.buf,
+					.data.tx.len = data->async.tx.len,
+				};
+
+				/* The callback may queue another TX; release this one first. */
+				uart_ambiq_hal_irq_disable(dev, UART_AMBIQ_ASYNC_TX_IRQS);
+				async_timer_stop(&data->async.tx.timeout_work);
+				data->async.tx.enabled = false;
+				data->tx_int_trans_on = false;
+				uart_ambiq_async_pm_lock(dev, false);
+				async_user_callback(dev, &tx_done);
 			}
 		}
 	}
+	if (rx->enabled && (status & UART_AMBIQ_ASYNC_RX_IRQS) != 0) {
+		int error = uart_ambiq_err_check(dev);
+		uint32_t generation = rx->generation;
 
-	if (data->async.rx.timeout != SYS_FOREVER_US && data->async.rx.timeout != 0 &&
-	    (status & AM_HAL_UART_INT_RX)) {
-		k_work_reschedule(&data->async.rx.timeout_work, K_USEC(data->async.rx.timeout));
+		if (error != 0) {
+			struct uart_event evt = {
+				.type = UART_RX_STOPPED,
+				.data.rx_stop.reason = error,
+				.data.rx_stop.data.buf = rx->buf,
+				.data.rx_stop.data.offset = rx->offset,
+				.data.rx_stop.data.len = rx->counter,
+			};
+
+			UARTn(config->inst_idx)->RSR &= ~UART_AMBIQ_RSR_ERROR_MASK;
+			async_user_callback(dev, &evt);
+			if (rx->enabled && rx->generation == generation) {
+				uart_ambiq_async_rx_disable(dev);
+			}
+		} else {
+			uart_ambiq_async_rx_read(dev);
+		}
 	}
+	irq_unlock(key);
 #endif /* CONFIG_UART_ASYNC_API */
 }
 #endif /* CONFIG_UART_INTERRUPT_DRIVEN */
@@ -951,8 +1026,16 @@ void uart_ambiq_isr(const struct device *dev)
 #if defined(CONFIG_UART_ASYNC_API)
 static inline void async_timer_start(struct k_work_delayable *work, int32_t timeout)
 {
-	if ((timeout != SYS_FOREVER_US) && (timeout != 0)) {
+	if (timeout > 0) {
 		k_work_reschedule(work, K_USEC(timeout));
+	}
+}
+
+static void async_timer_stop(struct k_work_delayable *work)
+{
+	/* A callback may reschedule the currently running timeout work. */
+	if (!(k_work_delayable_busy_get(work) & K_WORK_RUNNING)) {
+		k_work_cancel_delayable(work);
 	}
 }
 
@@ -965,26 +1048,27 @@ static void async_user_callback(const struct device *dev, struct uart_event *evt
 	}
 }
 
-static void uart_ambiq_async_tx_callback(uint32_t status, void *user_data)
+static void uart_ambiq_async_pm_lock(const struct device *dev, bool acquire)
 {
-	const struct device *dev = user_data;
-	const struct uart_ambiq_config *config = dev->config;
 	struct uart_ambiq_data *data = dev->data;
-	struct uart_ambiq_async_tx *tx = &data->async.tx;
 
-	unsigned int key = irq_lock();
-
-	/* Skip callback if no DMA interrupt */
-	if ((UARTn(config->inst_idx)->RSR_b.DMACPL == 0) &&
-	    (UARTn(config->inst_idx)->RSR_b.DMAERR == 0)) {
-		irq_unlock(key);
-		return;
+	if (acquire) {
+#if defined(CONFIG_SOC_AMBIQ_APOLLO5X_BLE_LP) && defined(CONFIG_SOC_APOLLO510B)
+		pm_policy_state_lock_get(PM_STATE_SUSPEND_TO_IDLE, PM_ALL_SUBSTATES);
+#endif
+		pm_policy_state_lock_get(PM_STATE_SUSPEND_TO_RAM, PM_ALL_SUBSTATES);
+		pm_policy_state_lock_get(PM_STATE_SUSPEND_TO_DISK, PM_ALL_SUBSTATES);
+		pm_device_busy_set(dev);
+	} else {
+#if defined(CONFIG_SOC_AMBIQ_APOLLO5X_BLE_LP) && defined(CONFIG_SOC_APOLLO510B)
+		pm_policy_state_lock_put(PM_STATE_SUSPEND_TO_IDLE, PM_ALL_SUBSTATES);
+#endif
+		pm_policy_state_lock_put(PM_STATE_SUSPEND_TO_RAM, PM_ALL_SUBSTATES);
+		pm_policy_state_lock_put(PM_STATE_SUSPEND_TO_DISK, PM_ALL_SUBSTATES);
+		if (!data->async.tx.enabled && !data->async.rx.enabled) {
+			pm_device_busy_clear(dev);
+		}
 	}
-
-	k_work_cancel_delayable(&tx->timeout_work);
-	am_hal_uart_dma_transfer_complete(data->uart_handler);
-
-	irq_unlock(key);
 }
 
 static int uart_ambiq_async_callback_set(const struct device *dev, uart_callback_t callback,
@@ -992,8 +1076,14 @@ static int uart_ambiq_async_callback_set(const struct device *dev, uart_callback
 {
 	struct uart_ambiq_data *data = dev->data;
 
+	unsigned int key = irq_lock();
+
+#if defined(CONFIG_UART_INTERRUPT_DRIVEN) && defined(CONFIG_UART_EXCLUSIVE_API_CALLBACKS)
+	data->irq_cb = NULL;
+#endif
 	data->async.cb = callback;
 	data->async.user_data = user_data;
+	irq_unlock(key);
 
 	return 0;
 }
@@ -1003,13 +1093,19 @@ static int uart_ambiq_async_tx(const struct device *dev, const uint8_t *buf, siz
 {
 	struct uart_ambiq_data *data = dev->data;
 	am_hal_uart_transfer_t uart_tx = {0};
+	unsigned int key;
 	int ret = 0;
 
-	if (!data->async.dma_rdy) {
+	if (buf == NULL || len == 0 || len > AM_HAL_MAX_UART_DMA_SIZE) {
+		return -EINVAL;
+	}
+
+	key = irq_lock();
+	if (data->async.tx.enabled) {
+		irq_unlock(key);
 		LOG_WRN("UART DMA busy");
 		return -EBUSY;
 	}
-	data->async.dma_rdy = false;
 
 #ifdef CONFIG_UART_AMBIQ_HANDLE_CACHE
 	if (!buf_in_nocache((uintptr_t)buf, len)) {
@@ -1018,40 +1114,31 @@ static int uart_ambiq_async_tx(const struct device *dev, const uint8_t *buf, siz
 	}
 #endif /* CONFIG_UART_AMBIQ_HANDLE_CACHE */
 
-	unsigned int key = irq_lock();
-
 	data->async.tx.buf = buf;
 	data->async.tx.len = len;
-	data->async.tx.timeout = timeout;
-
-	/* Lock only if TX buffer lies in DTCM */
-	data->tx_dma_lock_active = ambiq_buf_in_dtcm((uintptr_t)buf, len);
-	if (data->tx_dma_lock_active) {
-		pm_policy_state_lock_get(PM_STATE_SUSPEND_TO_RAM, PM_ALL_SUBSTATES);
-	}
-
-	/* Enable interrupt so we can signal correct TX done */
-	am_hal_uart_interrupt_enable(
-		data->uart_handler,
-		(AM_HAL_UART_INT_TXCMP | AM_HAL_UART_INT_DMACPRIS | AM_HAL_UART_INT_DMAERIS));
 
 	uart_tx.eDirection = AM_HAL_UART_TX;
 	uart_tx.ui32NumBytes = len;
 	uart_tx.pui32TxBuffer = (uint32_t *)buf;
-	uart_tx.pfnCallback = uart_ambiq_async_tx_callback;
-	uart_tx.pvContext = (void *)dev;
 
+	uart_ambiq_async_pm_lock(dev, true);
+	uart_ambiq_hal_irq_clear(dev, AM_HAL_UART_INT_TXCMP);
 	if (am_hal_uart_dma_transfer(data->uart_handler, &uart_tx) != AM_HAL_STATUS_SUCCESS) {
-		ret = -EINVAL;
+		uart_ambiq_async_pm_lock(dev, false);
+		ret = -EIO;
 		LOG_ERR("Error starting Tx DMA (%d)", ret);
 		irq_unlock(key);
 		return ret;
 	}
+
 	data->tx_poll_trans_on = false;
 	data->tx_int_trans_on = true;
-
-	async_timer_start(&data->async.tx.timeout_work, timeout);
-
+	data->async.tx.enabled = true;
+	data->async.tx.dma_done = false;
+	data->async.tx.timeout =
+		data->uart_cfg.flow_ctrl == UART_CFG_FLOW_CTRL_NONE ? SYS_FOREVER_US : timeout;
+	uart_ambiq_hal_irq_enable(dev, UART_AMBIQ_ASYNC_TX_IRQS);
+	async_timer_start(&data->async.tx.timeout_work, data->async.tx.timeout);
 	irq_unlock(key);
 
 	return ret;
@@ -1065,14 +1152,19 @@ static int uart_ambiq_async_tx_abort(const struct device *dev)
 
 	unsigned int key = irq_lock();
 
-	k_work_cancel_delayable(&data->async.tx.timeout_work);
-
-	am_hal_uart_tx_abort(data->uart_handler);
-	data->async.dma_rdy = true;
-
+	if (!data->async.tx.enabled) {
+		irq_unlock(key);
+		return -EFAULT;
+	}
+	async_timer_stop(&data->async.tx.timeout_work);
+	/* Stop DMA before sampling COUNT; HAL abort clears it. */
+	UARTn(config->inst_idx)->DCR = 0;
 	bytes_sent = data->async.tx.len - UARTn(config->inst_idx)->COUNT_b.TOTCOUNT;
-
-	irq_unlock(key);
+	am_hal_uart_tx_abort(data->uart_handler);
+	uart_ambiq_hal_irq_disable(dev, UART_AMBIQ_ASYNC_TX_IRQS);
+	data->async.tx.enabled = false;
+	data->tx_int_trans_on = false;
+	uart_ambiq_async_pm_lock(dev, false);
 
 	struct uart_event tx_aborted = {
 		.type = UART_TX_ABORTED,
@@ -1080,7 +1172,7 @@ static int uart_ambiq_async_tx_abort(const struct device *dev)
 		.data.tx.len = bytes_sent,
 	};
 	async_user_callback(dev, &tx_aborted);
-	data->tx_int_trans_on = false;
+	irq_unlock(key);
 
 	return 0;
 }
@@ -1091,32 +1183,47 @@ static void uart_ambiq_async_tx_timeout(struct k_work *work)
 	struct uart_ambiq_async_tx *tx =
 		CONTAINER_OF(dwork, struct uart_ambiq_async_tx, timeout_work);
 	struct uart_ambiq_async_data *async = CONTAINER_OF(tx, struct uart_ambiq_async_data, tx);
-	struct uart_ambiq_data *data = CONTAINER_OF(async, struct uart_ambiq_data, async);
+	unsigned int key = irq_lock();
 
-	uart_ambiq_async_tx_abort(data->async.uart_dev);
-
-	LOG_DBG("tx: async timeout");
+	/* A canceled handler may still run after a callback has started another TX. */
+	if (tx->enabled && tx->timeout > 0 &&
+	    k_work_delayable_remaining_get(&tx->timeout_work) == 0) {
+		uart_ambiq_async_tx_abort(async->uart_dev);
+		LOG_DBG("tx: async timeout");
+	}
+	irq_unlock(key);
 }
+
+static void uart_ambiq_async_rx_callback(const struct device *dev);
 
 static int uart_ambiq_async_rx_disable(const struct device *dev)
 {
+	const struct uart_ambiq_config *config = dev->config;
 	struct uart_ambiq_data *data = dev->data;
 	struct uart_event disabled_event = {.type = UART_RX_DISABLED};
+	unsigned int key = irq_lock();
+	uint32_t received;
 
 	if (!data->async.rx.enabled) {
-		async_user_callback(dev, &disabled_event);
+		irq_unlock(key);
 		return -EFAULT;
 	}
 
-	unsigned int key = irq_lock();
-
-	k_work_cancel_delayable(&data->async.rx.timeout_work);
-
-	am_hal_uart_rx_abort(data->uart_handler);
+	/*
+	 * HAL RX abort also stops TX DMA. Freeze RX and drain its FIFO directly,
+	 * then release the buffers before allowing RX to restart.
+	 */
 	data->async.rx.enabled = false;
-	data->async.dma_rdy = true;
+	UARTn(config->inst_idx)->CR_b.RXE = 0;
+	uart_ambiq_hal_irq_disable(dev, UART_AMBIQ_ASYNC_RX_IRQS);
+	async_timer_stop(&data->async.rx.timeout_work);
 
-	irq_unlock(key);
+	am_hal_uart_fifo_read(data->uart_handler,
+			      data->async.rx.buf + data->async.rx.offset + data->async.rx.counter,
+			      data->async.rx.len - data->async.rx.offset - data->async.rx.counter,
+			      &received);
+	data->async.rx.counter += received;
+	uart_ambiq_async_rx_callback(dev);
 
 	/* Release current buffer event */
 	struct uart_event rel_event = {
@@ -1125,10 +1232,6 @@ static int uart_ambiq_async_rx_disable(const struct device *dev)
 	};
 	async_user_callback(dev, &rel_event);
 
-	/* Disable RX event */
-	async_user_callback(dev, &disabled_event);
-
-	data->async.rx.buf = NULL;
 	data->async.rx.len = 0;
 	data->async.rx.counter = 0;
 	data->async.rx.offset = 0;
@@ -1144,146 +1247,122 @@ static int uart_ambiq_async_rx_disable(const struct device *dev)
 		data->async.rx.next_len = 0;
 	}
 
+	uart_ambiq_async_pm_lock(dev, false);
+	data->async.rx.buf = NULL;
+	async_user_callback(dev, &disabled_event);
+	irq_unlock(key);
+
 	LOG_DBG("rx: disabled");
 
 	return 0;
 }
 
-static void uart_ambiq_async_rx_callback(uint32_t status, void *user_data)
+static void uart_ambiq_async_rx_callback(const struct device *dev)
 {
-	const struct device *dev = user_data;
-	const struct uart_ambiq_config *config = dev->config;
 	struct uart_ambiq_data *data = dev->data;
 	struct uart_ambiq_async_data *async = &data->async;
-	size_t total_rx;
-
-	total_rx = async->rx.len - UARTn(config->inst_idx)->COUNT_b.TOTCOUNT;
-
-#if CONFIG_UART_AMBIQ_HANDLE_CACHE
-	if (!buf_in_nocache((uintptr_t)async->rx.buf, total_rx)) {
-		/* Invalidate Dcache after DMA read */
-		sys_cache_data_invd_range((void *)async->rx.buf, total_rx);
-	}
-#endif /* CONFIG_UART_AMBIQ_HANDLE_CACHE */
-
-	unsigned int key = irq_lock();
-
-	am_hal_uart_interrupt_disable(data->uart_handler,
-				      (AM_HAL_UART_INT_DMACPRIS | AM_HAL_UART_INT_DMAERIS));
-
-	irq_unlock(key);
+	size_t total_rx = async->rx.offset + async->rx.counter;
+	uint32_t generation = async->rx.generation;
 
 	if (total_rx > async->rx.offset) {
-		async->rx.counter = total_rx - async->rx.offset;
 		struct uart_event rdy_event = {
 			.type = UART_RX_RDY,
 			.data.rx.buf = async->rx.buf,
 			.data.rx.len = async->rx.counter,
 			.data.rx.offset = async->rx.offset,
 		};
+
+		/* Publish progress before a callback can disable RX and flush it again. */
+		async->rx.offset = total_rx;
+		async->rx.counter = 0;
 		async_user_callback(dev, &rdy_event);
+	}
+
+	if (!async->rx.enabled || async->rx.generation != generation || total_rx != async->rx.len) {
+		return;
 	}
 
 	if (async->rx.next_buf) {
 		async->rx.offset = 0;
-		async->rx.counter = 0;
 
 		struct uart_event rel_event = {
 			.type = UART_RX_BUF_RELEASED,
 			.data.rx_buf.buf = async->rx.buf,
 		};
-		async_user_callback(dev, &rel_event);
 
 		async->rx.buf = async->rx.next_buf;
 		async->rx.len = async->rx.next_len;
 
 		async->rx.next_buf = NULL;
 		async->rx.next_len = 0;
+		async_user_callback(dev, &rel_event);
+		if (!async->rx.enabled || async->rx.generation != generation) {
+			return;
+		}
 		struct uart_event req_event = {
 			.type = UART_RX_BUF_REQUEST,
 		};
 		async_user_callback(dev, &req_event);
 
-		am_hal_uart_transfer_t uart_rx = {0};
-
-		uart_rx.eDirection = AM_HAL_UART_RX;
-		uart_rx.ui32NumBytes = async->rx.next_len;
-		uart_rx.pui32RxBuffer = (uint32_t *)async->rx.next_buf;
-		uart_rx.pfnCallback = uart_ambiq_async_rx_callback;
-		uart_rx.pvContext = user_data;
-
-		am_hal_uart_interrupt_enable(data->uart_handler,
-					     (AM_HAL_UART_INT_DMACPRIS | AM_HAL_UART_INT_DMAERIS));
-
-		/* Switch lock to next RX buffer if needed */
-		if (!data->rx_dma_lock_active &&
-		    ambiq_buf_in_dtcm((uintptr_t)async->rx.buf, async->rx.len)) {
-			pm_policy_state_lock_get(PM_STATE_SUSPEND_TO_RAM, PM_ALL_SUBSTATES);
-			data->rx_dma_lock_active = true;
-		}
-
-		am_hal_uart_dma_transfer(data->uart_handler, &uart_rx);
-
-		async_timer_start(&async->rx.timeout_work, async->rx.timeout);
 	} else {
-		/* Release lock if active when RX ends */
-		if (data->rx_dma_lock_active) {
-			pm_policy_state_lock_put(PM_STATE_SUSPEND_TO_RAM, PM_ALL_SUBSTATES);
-			data->rx_dma_lock_active = false;
-		}
 		uart_ambiq_async_rx_disable(dev);
+	}
+}
+
+static void uart_ambiq_async_rx_read(const struct device *dev)
+{
+	struct uart_ambiq_data *data = dev->data;
+	struct uart_ambiq_async_rx *rx = &data->async.rx;
+	uint32_t generation = rx->generation;
+	uint32_t received;
+
+	while (rx->enabled && rx->generation == generation) {
+		am_hal_uart_fifo_read(data->uart_handler, rx->buf + rx->offset + rx->counter,
+				      rx->len - rx->offset - rx->counter, &received);
+		if (received == 0) {
+			return;
+		}
+		rx->counter += received;
+		if (rx->offset + rx->counter == rx->len || rx->timeout == 0) {
+			uart_ambiq_async_rx_callback(dev);
+		} else {
+			async_timer_start(&rx->timeout_work, rx->timeout);
+			return;
+		}
 	}
 }
 
 static int uart_ambiq_async_rx_enable(const struct device *dev, uint8_t *buf, size_t len,
 				      int32_t timeout)
 {
+	const struct uart_ambiq_config *config = dev->config;
 	struct uart_ambiq_data *data = dev->data;
-	am_hal_uart_transfer_t uart_rx = {0};
 	int ret = 0;
 
-	if (!data->async.dma_rdy) {
-		LOG_WRN("UART DMA busy");
-		return -EBUSY;
+	if (buf == NULL || len == 0) {
+		return -EINVAL;
 	}
-	if (data->async.rx.enabled) {
+	unsigned int key = irq_lock();
+
+	if (data->async.rx.buf != NULL) {
+		irq_unlock(key);
 		LOG_WRN("RX was already enabled");
 		return -EBUSY;
 	}
-
-	unsigned int key = irq_lock();
-
-	data->async.dma_rdy = false;
+	/* Discard stale bytes and error flags before starting a new RX session. */
+	UARTn(config->inst_idx)->CR_b.RXE = 0;
+	am_hal_uart_rx_fifo_drain(data->uart_handler);
+	UARTn(config->inst_idx)->RSR &= ~UART_AMBIQ_RSR_ERROR_MASK;
 	data->async.rx.enabled = true;
 	data->async.rx.buf = buf;
 	data->async.rx.len = len;
 	data->async.rx.timeout = timeout;
 
-	uart_rx.eDirection = AM_HAL_UART_RX;
-	uart_rx.ui32NumBytes = len;
-	uart_rx.pui32RxBuffer = (uint32_t *)buf;
-	uart_rx.pfnCallback = uart_ambiq_async_rx_callback;
-	uart_rx.pvContext = (void *)dev;
-
-	/* Lock only if RX buffer lies in DTCM */
-	data->rx_dma_lock_active = ambiq_buf_in_dtcm((uintptr_t)buf, len);
-	if (data->rx_dma_lock_active) {
-		pm_policy_state_lock_get(PM_STATE_SUSPEND_TO_RAM, PM_ALL_SUBSTATES);
-	}
-
-	/* Disable RX interrupts to let DMA to handle it */
-	uart_ambiq_irq_rx_disable(dev);
-	am_hal_uart_interrupt_enable(data->uart_handler,
-				     (AM_HAL_UART_INT_DMACPRIS | AM_HAL_UART_INT_DMAERIS));
-
-	if (am_hal_uart_dma_transfer(data->uart_handler, &uart_rx) != AM_HAL_STATUS_SUCCESS) {
-		ret = -EINVAL;
-		LOG_ERR("Error starting Rx DMA (%d)", ret);
-		irq_unlock(key);
-		return ret;
-	}
-
-	async_timer_start(&data->async.rx.timeout_work, timeout);
+	data->async.rx.generation++;
+	uart_ambiq_async_pm_lock(dev, true);
+	uart_ambiq_hal_irq_clear(dev, UART_AMBIQ_ASYNC_RX_IRQS);
+	UARTn(config->inst_idx)->CR_b.RXE = 1;
+	uart_ambiq_hal_irq_enable(dev, UART_AMBIQ_ASYNC_RX_IRQS);
 
 	struct uart_event buf_req = {
 		.type = UART_RX_BUF_REQUEST,
@@ -1304,10 +1383,12 @@ static int uart_ambiq_async_rx_buf_rsp(const struct device *dev, uint8_t *buf, s
 	unsigned int key;
 	int ret = 0;
 
+	if (buf == NULL || len == 0) {
+		return -EINVAL;
+	}
 	LOG_DBG("replace buffer (%d)", len);
 
 	key = irq_lock();
-
 	if (data->async.rx.next_buf != NULL) {
 		ret = -EBUSY;
 	} else if (!data->async.rx.enabled) {
@@ -1328,39 +1409,15 @@ static void uart_ambiq_async_rx_timeout(struct k_work *work)
 	struct uart_ambiq_async_rx *rx =
 		CONTAINER_OF(dwork, struct uart_ambiq_async_rx, timeout_work);
 	struct uart_ambiq_async_data *async = CONTAINER_OF(rx, struct uart_ambiq_async_data, rx);
-	struct uart_ambiq_data *data = CONTAINER_OF(async, struct uart_ambiq_data, async);
-	const struct uart_ambiq_config *config = data->async.uart_dev->config;
-	uint32_t total_rx;
-
-	LOG_DBG("rx timeout");
-
 	unsigned int key = irq_lock();
 
-	am_hal_uart_interrupt_disable(data->uart_handler,
-				      (AM_HAL_UART_INT_DMACPRIS | AM_HAL_UART_INT_DMAERIS));
-
-	k_work_cancel_delayable(&data->async.rx.timeout_work);
-
-	irq_unlock(key);
-
-	total_rx = async->rx.len - UARTn(config->inst_idx)->COUNT_b.TOTCOUNT;
-
-	if (total_rx > async->rx.offset) {
-		async->rx.counter = total_rx - async->rx.offset;
-		struct uart_event rdy_event = {
-			.type = UART_RX_RDY,
-			.data.rx.buf = async->rx.buf,
-			.data.rx.len = async->rx.counter,
-			.data.rx.offset = async->rx.offset,
-		};
-		async_user_callback(async->uart_dev, &rdy_event);
-		async->dma_rdy = true;
+	/* A new byte restarts the idle timeout. */
+	uart_ambiq_async_rx_read(async->uart_dev);
+	if (rx->enabled && rx->timeout > 0 &&
+	    k_work_delayable_remaining_get(&rx->timeout_work) == 0) {
+		uart_ambiq_async_rx_callback(async->uart_dev);
 	}
-	async->rx.offset += async->rx.counter;
-	async->rx.counter = 0;
-
-	am_hal_uart_interrupt_enable(data->uart_handler,
-				     (AM_HAL_UART_INT_DMACPRIS | AM_HAL_UART_INT_DMAERIS));
+	irq_unlock(key);
 }
 
 #endif

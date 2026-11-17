@@ -1,0 +1,28 @@
+/*
+ * Copyright (c) 2026 Ambiq Micro Inc.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <apollo510/ambiq-apollo510-pinmux.h>
+
+&pinctrl {
+	uart2_default: uart2_default {
+		group1 {
+			pinmux = <UART2TX_P46>;
+		};
+
+		group2 {
+			pinmux = <UART2RX_P48>;
+			input-enable;
+		};
+	};
+};
+
+/* Connect GPIO46 (TX) to GPIO48 (RX). */
+dut: &uart2 {
+	pinctrl-0 = <&uart2_default>;
+	pinctrl-names = "default";
+	current-speed = <115200>;
+	status = "okay";
+};
