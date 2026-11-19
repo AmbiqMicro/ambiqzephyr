@@ -1,0 +1,26 @@
+# Copyright (c) 2026 Ambiq Micro Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Ambiq SPI Device with paired full-duplex support. The controller sends
+  a command/address byte before the data. FIFO transfers use address 0x7f,
+  with bit 7 set for writes to an independent instance. Paired full-duplex transfers use 0x7f.
+
+compatible: "ambiq,spid-fd"
+
+include: [spi-controller.yaml, pinctrl-device.yaml]
+
+properties:
+  reg:
+    required: true
+
+  interrupts:
+    required: true
+
+  rx-channel:
+    type: phandle
+    description: |
+      Receive channel used for full-duplex transfers. When present, this
+      node must describe channel 0 and the referenced channel 1 must be
+      disabled. Without this property the instance operates independently
+      using the command/address and FIFO protocol.

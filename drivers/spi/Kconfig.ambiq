@@ -40,6 +40,28 @@ config SPI_AMBIQ_SPID
 	help
 	  Enable driver for Ambiq SPI in Device mode.
 
+config SPI_AMBIQ_SPID_FD
+	bool "AMBIQ SPI Device driver with full-duplex support"
+	default y
+	depends on DT_HAS_AMBIQ_SPID_FD_ENABLED
+	depends on SPI_PERIPHERAL
+	select PINCTRL
+	select AMBIQ_HAL
+	select AMBIQ_HAL_USE_SPID
+	help
+	  Enable the Ambiq SPI Device driver with paired full-duplex support.
+	  An instance supports independent half-duplex transfers or can be
+	  paired with a second instance for full-duplex transfers.
+
+config SPI_AMBIQ_SPID_FD_BUFFER_SIZE
+	int "SPI Device transfer buffer size"
+	default 1024
+	range 4 65532
+	depends on SPI_AMBIQ_SPID_FD
+	help
+	  Maximum number of bytes in each transfer direction. Each device
+	  allocates one transmit buffer and one receive buffer for DMA.
+
 config SPI_AMBIQ_BLEIF
 	bool "AMBIQ SPI-BLEIF driver"
 	default y
