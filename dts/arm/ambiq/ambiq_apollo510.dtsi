@@ -588,6 +588,26 @@
 			};
 		};
 
+		iosfd0: spi@IOSLAVEFD0_BASE_NAME {
+			compatible = "ambiq,spid-fd";
+			reg = <IOSLAVEFD0_REG_BASE IOSLAVEFD0_REG_SIZE>;
+			interrupts = <96 0>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+			zephyr,pm-device-runtime-auto;
+		};
+
+		iosfd1: spi@IOSLAVEFD1_BASE_NAME {
+			compatible = "ambiq,spid-fd";
+			reg = <IOSLAVEFD1_REG_BASE IOSLAVEFD1_REG_SIZE>;
+			interrupts = <98 0>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+			zephyr,pm-device-runtime-auto;
+		};
+
 		iom0: iom@IOM0_BASE_NAME {
 			compatible = "ambiq,iom";
 			reg = <IOM0_REG_BASE IOM0_REG_SIZE>;
