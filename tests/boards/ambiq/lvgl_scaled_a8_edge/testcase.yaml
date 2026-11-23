@@ -1,0 +1,21 @@
+# Copyright (c) 2026 Ambiq Micro Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+tests:
+  boards.ambiq.lvgl_scaled_a8_edge:
+    tags:
+      - ambiq
+      - display
+      - gpu
+      - lvgl
+    modules:
+      - lvgl
+    platform_allow:
+      - apollo510_evb
+      - apollo510_evb/apollo510
+    extra_args: SHIELD=ap510_disp
+    filter: dt_chosen_enabled("zephyr,display")
+    harness: ztest
+    harness_config:
+      fixture: fixture_display
+    timeout: 120
