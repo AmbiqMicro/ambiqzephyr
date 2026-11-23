@@ -326,7 +326,7 @@ manifest:
     - name: lvgl
       remote: github_ambiqmicro
       repo-path: LVGL
-      revision: 9c7dc91d30c2c1f775e130ecc390b41bf2dd9ba3
+      revision: 827744ea0df395a96986baea7a75bf62c5b53164
       path: modules/lib/gui/lvgl
     - name: mbedtls
       revision: c5b06d89c9c498d8fc8659ce31f7e53137b6270f
