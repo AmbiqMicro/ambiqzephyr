@@ -23,4 +23,8 @@ config ICACHE
 config IDLE_STACK_SIZE
 	default 2048 if PM
 
+config ZTEST_STACK_SIZE
+	default 2048
+	depends on ZTEST
+
 endif # SOC_SERIES_APOLLO5X
