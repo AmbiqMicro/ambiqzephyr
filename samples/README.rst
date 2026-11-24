@@ -68,6 +68,15 @@ DMIC / PDM:
 
    west build -b your_board_here samples/drivers/audio/dmic -p always
 
+On ``apollo330mP_evb``, ``apollo510_evb``, ``apollo510b_evb`` and
+``apollo510dL_evb`` the DMIC sample uses PDM0 on the mikroBUS socket, so a
+DMIC Click has to be plugged in. To build it through the DMIC Click shield
+instead:
+
+.. code-block:: console
+
+   west build -b your_board_here samples/drivers/audio/dmic -p always -- "-DSHIELD=ambiq_mikrobus_pdm;ambiq_dmic_click"
+
 Bluetooth
 *********
 
@@ -96,6 +105,14 @@ and ``apollo330mP_evb`` has its own demonstration sample:
 
    west build -b your_board_here samples/boards/ambiq/rss_ipc -p always
 
+``uart_hci_bridge`` exposes the controller on a second UART for Direct Test
+Mode and raw HCI, on ``apollo330mP_evb``, ``apollo510b_evb``,
+``apollo510dL_evb`` and ``apollo510L_eb``:
+
+.. code-block:: console
+
+   west build -b your_board_here samples/boards/ambiq/uart_hci_bridge -p always
+
 Peripheral Samples
 ******************
 
@@ -114,6 +131,50 @@ Peripheral Samples
    west build -b your_board_here samples/boards/ambiq/i2s_loopback -p always
    west build -b your_board_here samples/boards/ambiq/i2s_power_example -p always
    west build -b your_board_here samples/boards/ambiq/dram_click -p always -- "-DSHIELD=ambiq_mikrobus_spi;mikroe_dram_click"
+   west build -b your_board_here samples/boards/ambiq/eeram_click -p always -- "-DSHIELD=ambiq_mikrobus_i2c;mikroe_eeram_33v_click"
+   west build -b your_board_here samples/boards/ambiq/flash_5_click -p always -- "-DSHIELD=ambiq_mikrobus_spi;mikroe_flash_5_click"
+   west build -b your_board_here samples/boards/ambiq/pwm -p always
+
+The Click samples need the named Click board in the mikroBUS socket.
+``eeram_click`` runs on ``apollo510_evb``. ``flash_5_click`` runs on
+``apollo330mP_evb``, ``apollo510_evb``, ``apollo510b_evb`` and
+``apollo510dL_evb``. ``pwm`` uses the CTimer PWM driver
+and runs on ``apollo3p_evb``.
+
+Security
+********
+
+.. code-block:: console
+
+   west build -b your_board_here samples/boards/ambiq/cc312_root_kdf -p always
+
+``cc312_root_kdf`` derives keys with the CC312 CMAC-KDF on ``apollo510_evb``,
+``apollo510b_evb``, ``apollo510dL_evb`` and ``apollo330mP_evb``. It uses a
+fixed test key by default. See its README for the HUK build.
+
+Power Management
+****************
+
+.. code-block:: console
+
+   west build -b your_board_here samples/boards/ambiq/pm_peripheral_demo -p always
+
+``pm_peripheral_demo`` runs BLE, flash, CRC, AES, SPI and I2C together under
+system power management on ``apollo330mP_evb``, ``apollo510dL_evb`` and
+``apollo510L_eb``.
+
+System Timer
+************
+
+.. code-block:: console
+
+   west build -b your_board_here samples/boards/ambiq/stimer_test -p always
+   west build -b your_board_here samples/boards/ambiq/stimer_uart_loop -p always
+
+``stimer_test`` checks the Apollo5 STIMER system timer driver on
+``apollo510_evb``, ``apollo510b_evb``, ``apollo510dL_evb`` and
+``apollo330mP_evb``. ``stimer_uart_loop`` runs on ``apollo330mP_evb`` and
+needs UART1 looped back with a jumper on J8.
 
 Display and UI
 **************
@@ -126,9 +187,18 @@ Display and UI
    west build -b your_board_here --shield apollo5_eb_display_card samples/drivers/display -p always
    west build -b your_board_here --shield ap510_disp samples/modules/lvgl/demos -p always
    west build -b your_board_here samples/subsys/input/draw_touch_events -p always
+   west build -b your_board_here --shield ap510_disp samples/boards/ambiq/nemagfx_benchmarks -p always
+   west build -b your_board_here --shield ap510_disp samples/boards/ambiq/nemagfx_lvgl_power_benchmarks -p always
+   west build -b your_board_here --shield ap510_disp samples/boards/ambiq/nemagfx_power_watchface -p always
 
 ``samples/subsys/input/draw_touch_events`` requires both ``zephyr,display``
 and ``zephyr,touch`` chosen nodes on the selected board.
+
+``nemagfx_benchmarks`` measures the NemaGFX GPU on ``apollo510_evb``,
+``apollo510b_evb`` and ``apollo510dL_evb`` with the ``ap510_disp`` shield.
+``nemagfx_lvgl_power_benchmarks`` and ``nemagfx_power_watchface`` run on the
+same boards and shield, and power the GPU and display down between frames or
+scenes for current measurement.
 
 Storage and USB
 ***************

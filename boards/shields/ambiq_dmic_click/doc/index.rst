@@ -37,5 +37,8 @@ requiring the PDM adapter, specify both shields. For example:
    :shield: ambiq_mikrobus_pdm ambiq_dmic_click
    :goals: build
 
+On these four boards, the DMIC sample and the DMIC API test also build
+without the shields and use PDM0 directly, with the DMIC Click plugged in.
+
 .. _mikroBUS:
    https://www.mikroe.com/mikrobus

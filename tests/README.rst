@@ -41,6 +41,20 @@ Crypto:
 .. code-block:: console
 
    west build -b your_board_here tests/boards/ambiq/aes_hal_example -p always
+   west build -b your_board_here tests/boards/ambiq/chacha_hal_example -p always
+   west build -b your_board_here tests/boards/ambiq/cmac_hal_example -p always
+   west build -b your_board_here tests/boards/ambiq/ed25519_hal_example -p always
+   west build -b your_board_here tests/boards/ambiq/hkdf_hal_example -p always
+   west build -b your_board_here tests/boards/ambiq/hmac_hal_example -p always
+   west build -b your_board_here tests/boards/ambiq/poly1305_hal_example -p always
+   west build -b your_board_here tests/boards/ambiq/root_kdf_hal_example -p always
+   west build -b your_board_here tests/boards/ambiq/rsa_hal_example -p always
+   west build -b your_board_here tests/boards/ambiq/sha_hal_example -p always
+   west build -b your_board_here tests/boards/ambiq/srp_hal_example -p always
+   west build -b your_board_here tests/boards/ambiq/x25519_hal_example -p always
+
+The crypto HAL tests run on the CC312 boards: ``apollo510_evb``,
+``apollo510b_evb``, ``apollo510dL_evb`` and ``apollo330mP_evb``.
 
 mbedTLS with Ambiq Hardware Entropy:
 
@@ -62,6 +76,20 @@ Elliptic Curve Crypto (secp256r1) - p256-m raw variant:
 
 These crypto tests require boards with Ambiq PUF TRNG hardware entropy
 (apollo510_evb, apollo510b_evb) via board-specific configuration overlays.
+
+DMIC:
+
+.. code-block:: console
+
+   west build -b your_board_here tests/drivers/audio/dmic_api -p always
+
+On ``apollo330mP_evb``, ``apollo510_evb``, ``apollo510b_evb`` and
+``apollo510dL_evb`` the test uses PDM0 on the mikroBUS socket, so a DMIC Click
+has to be plugged in. To run it through the DMIC Click shield instead:
+
+.. code-block:: console
+
+   west build -b your_board_here tests/drivers/audio/dmic_api -T drivers.audio.dmic_api.ambiq_dmic_click -p always
 
 GPIO:
 

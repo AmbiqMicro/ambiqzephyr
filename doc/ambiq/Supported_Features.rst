@@ -60,7 +60,8 @@ Display and expansion shields:
 - ``ap4_evb_disp_shield``
 - ``apollo5_eb_display_card``
 - ``apollo5_eb_display_8080_card``
-- ``ambiq_mikrobus_i2c`` / ``ambiq_mikrobus_spi``
+- ``ambiq_mikrobus_i2c`` / ``ambiq_mikrobus_spi`` / ``ambiq_mikrobus_pdm``
+- ``ambiq_dmic_click``
 
 Driver Support
 **************
@@ -214,7 +215,9 @@ Get to Know Ambiq Components
   │   │   ├── apollo510dL_evb/
   │   │   └── apollo510L_eb/
   │   └── shields/
+  │       ├── ambiq_dmic_click/
   │       ├── ambiq_mikrobus_i2c/
+  │       ├── ambiq_mikrobus_pdm/
   │       ├── ambiq_mikrobus_spi/
   │       ├── ap4_evb_disp_shield/
   │       ├── ap510_disp/
