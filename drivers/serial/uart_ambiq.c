@@ -12,6 +12,7 @@
 #include <zephyr/drivers/uart.h>
 #include <zephyr/drivers/pinctrl.h>
 #include <zephyr/pm/device.h>
+#include <zephyr/pm/pm.h>
 #include <zephyr/pm/policy.h>
 #include <zephyr/pm/device_runtime.h>
 #include <zephyr/logging/log.h>
@@ -1458,3 +1459,46 @@ static DEVICE_API(uart, uart_ambiq_driver_api) = {
 	UART_AMBIQ_INIT_CFG(n);
 
 DT_INST_FOREACH_STATUS_OKAY(UART_AMBIQ_INIT)
+
+#if defined(CONFIG_PM) && !defined(CONFIG_SOC_SERIES_APOLLO2X)
+#define UART_AMBIQ_DEV(n) DEVICE_DT_INST_GET(n),
+
+static const struct device *const uart_ambiq_devs[] = {DT_INST_FOREACH_STATUS_OKAY(UART_AMBIQ_DEV)};
+
+static void uart_ambiq_pm_state_entry(enum pm_state state)
+{
+	if ((state == PM_STATE_RUNTIME_IDLE) || (state == PM_STATE_SUSPEND_TO_IDLE)) {
+		return;
+	}
+
+	for (size_t i = 0; i < ARRAY_SIZE(uart_ambiq_devs); i++) {
+		const struct device *dev = uart_ambiq_devs[i];
+		struct uart_ambiq_data *data = dev->data;
+#ifdef CONFIG_PM_DEVICE
+		enum pm_device_state pm_state;
+
+		if ((pm_device_state_get(dev, &pm_state) == 0) &&
+		    (pm_state != PM_DEVICE_STATE_ACTIVE)) {
+			continue;
+		}
+#endif
+
+		if (device_is_ready(dev) && (data->uart_handler != NULL)) {
+			am_hal_uart_tx_flush(data->uart_handler);
+		}
+	}
+}
+
+static struct pm_notifier uart_ambiq_pm_notifier = {
+	.state_entry = uart_ambiq_pm_state_entry,
+};
+
+static int uart_ambiq_pm_notifier_init(void)
+{
+	pm_notifier_register(&uart_ambiq_pm_notifier);
+
+	return 0;
+}
+
+SYS_INIT(uart_ambiq_pm_notifier_init, PRE_KERNEL_2, 0);
+#endif
