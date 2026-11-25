@@ -35,7 +35,7 @@
 #define MIN_DELAY 1
 #endif
 
-#if defined(CONFIG_SOC_SERIES_APOLLO5X)
+#if defined(CONFIG_SOC_SERIES_APOLLO4X) || defined(CONFIG_SOC_SERIES_APOLLO5X)
 #define NUM_CMP            CONFIG_AMBIQ_STIMER_NUM_COMPARATORS
 /* Comparator interrupt bits, enable bits and IRQs are contiguous from A */
 #define COMPARE_INTERRUPT  (AM_HAL_STIMER_INT_COMPAREA * BIT_MASK(NUM_CMP))
@@ -73,7 +73,7 @@ static volatile uint32_t g_remainder;
 /* Spinlock to sync between Compare ISR and update of Compare register */
 static struct k_spinlock g_lock;
 
-#if defined(CONFIG_SOC_SERIES_APOLLO5X)
+#if defined(CONFIG_SOC_SERIES_APOLLO4X) || defined(CONFIG_SOC_SERIES_APOLLO5X)
 /* Comparator holding the latest deadline; the only one with its interrupt on */
 static uint32_t g_cmp_active;
 /* STIMER count each comparator was armed for, and when it was written */
@@ -100,7 +100,7 @@ static void update_tick_counter_with_now(uint32_t now)
 	g_tick_elapsed += dticks;
 }
 
-#if defined(CONFIG_SOC_SERIES_APOLLO5X)
+#if defined(CONFIG_SOC_SERIES_APOLLO4X) || defined(CONFIG_SOC_SERIES_APOLLO5X)
 /* B6: make comparator i the active one and silence the others, which hold older
  * deadlines, unless their interrupt is already pending
  */
@@ -118,7 +118,7 @@ static void ambiq_stimer_activate(uint32_t i)
 
 static void ambiq_stimer_delta_set(uint32_t ui32Delta, uint32_t now)
 {
-#if defined(CONFIG_SOC_SERIES_APOLLO5X)
+#if defined(CONFIG_SOC_SERIES_APOLLO4X) || defined(CONFIG_SOC_SERIES_APOLLO5X)
 	uint32_t target = now + ui32Delta;
 
 	/* The kernel often asks again for a deadline it set a moment ago. If a
@@ -165,20 +165,6 @@ static void ambiq_stimer_delta_set(uint32_t ui32Delta, uint32_t now)
 #endif
 }
 
-static bool ambiq_stimer_delta_set_ready(void)
-{
-	/* B5: not used on Apollo5, so an idle call never skips its write */
-#if defined(CONFIG_SOC_SERIES_APOLLO4X)
-	if (!am_hal_stimer_check_compare_delta_set(0)) {
-		return false;
-	}
-	if (!am_hal_stimer_check_compare_delta_set(1)) {
-		return false;
-	}
-#endif
-	return true;
-}
-
 void stimer_isr(const void *arg)
 {
 	ARG_UNUSED(arg);
@@ -190,7 +176,7 @@ void stimer_isr(const void *arg)
 
 		k_spinlock_key_t key = k_spin_lock(&g_lock);
 
-#if defined(CONFIG_SOC_SERIES_APOLLO5X)
+#if defined(CONFIG_SOC_SERIES_APOLLO4X) || defined(CONFIG_SOC_SERIES_APOLLO5X)
 		am_hal_stimer_int_disable(COMPARE_INTERRUPT & ~ACTIVE_INTERRUPT);
 #endif
 
@@ -220,6 +206,8 @@ void stimer_isr(const void *arg)
 
 void sys_clock_set_timeout(int32_t ticks, bool idle)
 {
+	ARG_UNUSED(idle);
+
 	if (!IS_ENABLED(CONFIG_TICKLESS_KERNEL)) {
 		return;
 	}
@@ -253,7 +241,7 @@ void sys_clock_set_timeout(int32_t ticks, bool idle)
 	if (delta <= MIN_DELAY) {
 		/*If the delta value is smaller than MIN_DELAY, trigger a interrupt immediately*/
 		am_hal_stimer_int_set(COMPARE_INTERRUPT);
-	} else if (!idle || ambiq_stimer_delta_set_ready()) {
+	} else {
 		ambiq_stimer_delta_set(delta, now);
 	}
 
@@ -284,7 +272,7 @@ uint32_t sys_clock_cycle_get_32(void)
 	return am_hal_stimer_counter_get();
 }
 
-#if defined(CONFIG_SOC_SERIES_APOLLO5X)
+#if defined(CONFIG_SOC_SERIES_APOLLO4X) || defined(CONFIG_SOC_SERIES_APOLLO5X)
 /* Comparators C onward; A and B are set up below for every part */
 #define STIMER_CMP_IRQ_SETUP(i, _)                                                                 \
 	NVIC_ClearPendingIRQ(COMPAREA_IRQ + 2 + i);                                                \
@@ -308,18 +296,14 @@ static int stimer_init(void)
 	am_hal_stimer_config((oldCfg & ~(AM_HAL_STIMER_CFG_FREEZE | CTIMER_STCFG_CLKSEL_Msk)) |
 			     TIMER_CLKSRC | AM_HAL_STIMER_CFG_COMPARE_A_ENABLE |
 			     AM_HAL_STIMER_CFG_COMPARE_B_ENABLE);
-#elif defined(CONFIG_SOC_SERIES_APOLLO4X)
-	am_hal_stimer_config((oldCfg & ~(AM_HAL_STIMER_CFG_FREEZE | STIMER_STCFG_CLKSEL_Msk)) |
-			     TIMER_CLKSRC | AM_HAL_STIMER_CFG_COMPARE_A_ENABLE |
-			     AM_HAL_STIMER_CFG_COMPARE_B_ENABLE);
-#elif defined(CONFIG_SOC_SERIES_APOLLO5X)
+#elif defined(CONFIG_SOC_SERIES_APOLLO4X) || defined(CONFIG_SOC_SERIES_APOLLO5X)
 	/* B2: comparators A to D, so a write never waits for the previous one to land */
 	am_hal_stimer_config((oldCfg & ~(AM_HAL_STIMER_CFG_FREEZE | STIMER_STCFG_CLKSEL_Msk)) |
 			     TIMER_CLKSRC | COMPARE_CFG_ENABLE);
 #endif
 	g_last_time_stamp = am_hal_stimer_counter_get();
 	g_remainder = 0;
-#if defined(CONFIG_SOC_SERIES_APOLLO5X)
+#if defined(CONFIG_SOC_SERIES_APOLLO4X) || defined(CONFIG_SOC_SERIES_APOLLO5X)
 	for (uint32_t i = 0; i < NUM_CMP; i++) {
 		g_cmp_target[i] = g_last_time_stamp;
 		g_cmp_written[i] = g_last_time_stamp - CMP_BUSY_CLOCKS;
@@ -335,7 +319,7 @@ static int stimer_init(void)
 	NVIC_ClearPendingIRQ(COMPAREB_IRQ);
 	IRQ_CONNECT(COMPAREB_IRQ, 0, stimer_isr, 0, 0);
 	irq_enable(COMPAREB_IRQ);
-#if defined(CONFIG_SOC_SERIES_APOLLO5X)
+#if defined(CONFIG_SOC_SERIES_APOLLO4X) || defined(CONFIG_SOC_SERIES_APOLLO5X)
 	LISTIFY(UTIL_DEC(UTIL_DEC(NUM_CMP)), STIMER_CMP_IRQ_SETUP, (;));
 #endif
 	am_hal_stimer_int_enable(ACTIVE_INTERRUPT);

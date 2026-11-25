@@ -16,7 +16,7 @@ config AMBIQ_STIMER_NUM_COMPARATORS
 	int "STIMER comparators used by the system timer"
 	range 2 8
 	default 3
-	depends on AMBIQ_STIMER_TIMER && SOC_SERIES_APOLLO5X
+	depends on AMBIQ_STIMER_TIMER && (SOC_SERIES_APOLLO4X || SOC_SERIES_APOLLO5X)
 	help
 	  A COMPARE write takes 3 STIMER clocks to land, and a comparator still
 	  landing is not written again. Each timeout goes to the active
