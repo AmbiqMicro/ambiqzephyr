@@ -1,0 +1,23 @@
+# Copyright (c) 2026 Ambiq Micro, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+tests:
+  boards.ambiq.stimer_set_timeout_spin:
+    tags:
+      - ambiq
+      - timer
+    harness: ztest
+    platform_allow:
+      - apollo330mP_evb
+      - apollo4p_blue_kxr_evb
+      - apollo4p_evb
+      - apollo510_evb
+      - apollo510b_evb
+      - apollo510dL_evb
+    integration_platforms:
+      - apollo330mP_evb
+      - apollo4p_blue_kxr_evb
+      - apollo4p_evb
+      - apollo510_evb
+      - apollo510b_evb
+      - apollo510dL_evb
