@@ -20,7 +20,7 @@
 #include <hal/am_hal_info.h>
 #include <am_rss_mgr.h>
 
-LOG_MODULE_REGISTER(rss_mgr);
+LOG_MODULE_REGISTER(rss_mgr, CONFIG_SOC_LOG_LEVEL);
 
 BUILD_ASSERT(IS_ENABLED(CONFIG_DT_HAS_VND_MBOX_CONSUMER_ENABLED),
 	     "Apollo510L radio subsystem management needs vendor mbox consumer support");
