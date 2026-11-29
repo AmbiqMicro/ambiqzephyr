@@ -13,6 +13,7 @@ tests:
       - apollo510b_evb
     harness: console
     harness_config:
+      fixture: i2s_loopback
       type: multi_line
       ordered: false
       regex:
