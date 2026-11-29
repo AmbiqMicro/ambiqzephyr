@@ -4,6 +4,27 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+&dtcm {
+	reg = <0x20000000 0x20000>;
+};
+
+/delete-node/ &sram0;
+
+/ {
+	sram: sram0: memory@20184000 {
+		compatible = "mmio-sram";
+		reg = <0x20184000 0x74000>;
+	};
+};
+
+&sram_no_cache {
+	reg = <0x20180000 0x4000>;
+};
+
+&sram_ipc {
+	reg = <0x20180000 0x3000>;
+};
+
 &cpu0 {
 	cpu-power-states = <&stop0 &stop1 &stop2>;
 };
