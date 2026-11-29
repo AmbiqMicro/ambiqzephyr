@@ -166,7 +166,7 @@ manifest:
     - name: hal_ambiq_internal
       remote: github_ambiqmicro
       path: modules/hal/ambiq
-      revision: 757f1d25ce41d97e81063edfe7d0fe771fa3fa01
+      revision: c20293f3efc2f33ca5a8d7a3b18bb260d4077e97
       groups:
         - hal
     - name: hal_atmel
