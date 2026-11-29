@@ -48,6 +48,7 @@ static bool ipc_shm_configured;
 static bool vnd_mbox_cb_registered;
 static bool rfxtal_configured;
 static bool rfxtal_pushed;
+static uint32_t rfxtal_cfg_status;
 
 /* Set by mbox write; cleared when RFXTAL_*_RSP is read. True blocks Buck LP. */
 extern bool g_bMoxMsgPending;
@@ -267,25 +268,34 @@ static void rss_rfxtal_configure(void)
 
 	/* Custom config is cached even when Info1 has no RF trim. */
 	status = am_hal_clkmgr_control(AM_HAL_CLKMGR_CONFIGURE_RFXTAL, (void *)&rfxtal_cfg);
-	if (status != AM_HAL_STATUS_SUCCESS) {
+#else
+	status = am_hal_clkmgr_control(AM_HAL_CLKMGR_CONFIGURE_RFXTAL, NULL);
+#endif
+
+	rfxtal_cfg_status = status;
+	rfxtal_configured = true;
+}
+
+static void rss_rfxtal_report(void)
+{
+#if defined(CONFIG_BT_AMBIQ_RFXTAL_CUSTOM_CONFIG)
+	if (rfxtal_cfg_status != AM_HAL_STATUS_SUCCESS) {
 		/*
 		 * HAL may still report a prior Info1 read status after caching
 		 * the custom config; do not fail RSS bring-up.
 		 */
-		LOG_WRN("RFXTAL custom config status 0x%08x", status);
+		LOG_WRN("RFXTAL custom config status 0x%08x", rfxtal_cfg_status);
 	} else {
 		LOG_INF("RFXTAL custom config cached");
 	}
 #else
-	status = am_hal_clkmgr_control(AM_HAL_CLKMGR_CONFIGURE_RFXTAL, NULL);
-	if (status != AM_HAL_STATUS_SUCCESS) {
-		LOG_WRN("RFXTAL Info1 trim unavailable (0x%08x); using RSS defaults", status);
+	if (rfxtal_cfg_status != AM_HAL_STATUS_SUCCESS) {
+		LOG_WRN("RFXTAL Info1 trim unavailable (0x%08x); using RSS defaults",
+			rfxtal_cfg_status);
 	} else {
 		LOG_INF("RFXTAL Info1 trim cached");
 	}
 #endif
-
-	rfxtal_configured = true;
 }
 
 static void rss_ipc_pending_clear(void)
@@ -316,6 +326,7 @@ int am_rss_mgr_rfxtal_push(void)
 	if (!rfxtal_configured) {
 		rss_rfxtal_configure();
 	}
+	rss_rfxtal_report();
 
 	/* Hold IRQs while pushing so the HAL poll owns the RFXTAL_CONFIG RSP. */
 	key = irq_lock();
