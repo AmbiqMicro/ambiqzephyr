@@ -61,6 +61,7 @@ struct i2c_ambiq_data {
 	i2c_ambiq_callback_t callback;
 	void *callback_data;
 	uint32_t transfer_status;
+	uint32_t dev_config;
 	ATOMIC_DEFINE(pm_policy_flag, I2C_AMBIQ_PM_POLICY_FLAG_COUNT);
 	bool dma_mode;
 	bool need_pm_lock;
@@ -318,10 +319,44 @@ static int i2c_ambiq_configure(const struct device *dev, uint32_t dev_config)
 
 	ret = i2c_ambiq_hal_status_to_errno(
 		am_hal_iom_configure(data->iom_handler, &data->iom_cfg));
+	if (ret == 0) {
+		data->dev_config = dev_config;
+	}
 
 config_end:
 	k_mutex_unlock(&data->dev_lock);
 	return ret;
+}
+
+static int i2c_ambiq_api_configure(const struct device *dev, uint32_t dev_config)
+{
+	struct i2c_ambiq_data *data = dev->data;
+	int ret;
+
+	(void)pm_device_runtime_get(dev);
+	k_mutex_lock(&data->dev_lock, K_SECONDS(1));
+
+	am_hal_iom_disable(data->iom_handler);
+	ret = i2c_ambiq_configure(dev, dev_config);
+	am_hal_iom_enable(data->iom_handler);
+
+	k_mutex_unlock(&data->dev_lock);
+	(void)pm_device_runtime_put(dev);
+
+	return ret;
+}
+
+static int i2c_ambiq_get_config(const struct device *dev, uint32_t *dev_config)
+{
+	struct i2c_ambiq_data *data = dev->data;
+
+	if (data->dev_config == 0) {
+		return -EIO;
+	}
+
+	*dev_config = data->dev_config;
+
+	return 0;
 }
 
 static int i2c_ambiq_transfer(const struct device *dev, struct i2c_msg *msgs, uint8_t num_msgs,
@@ -522,7 +557,8 @@ end:
 }
 
 static DEVICE_API(i2c, i2c_ambiq_driver_api) = {
-	.configure = i2c_ambiq_configure,
+	.configure = i2c_ambiq_api_configure,
+	.get_config = i2c_ambiq_get_config,
 	.transfer = i2c_ambiq_transfer,
 #if CONFIG_I2C_AMBIQ_BUS_RECOVERY
 	.recover_bus = i2c_ambiq_recover_bus,
