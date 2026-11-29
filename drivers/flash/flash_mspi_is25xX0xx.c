@@ -663,6 +663,9 @@ static int flash_mspi_is25xX0xx_erase(const struct device *flash, off_t offset, 
 	const size_t num_32k_sectors = size / IS25XX0XX_32KSECTOR_SIZE;
 	const size_t num_blocks      = size / IS25XX0XX_BLOCK_SIZE;
 	int          i;
+#if CONFIG_FLASH_MSPI_HANDLE_CACHE && CONFIG_FLASH_MSPI_XIP_READ
+	const off_t addr = offset;
+#endif
 
 	acquire(flash);
 
@@ -761,6 +764,20 @@ static int flash_mspi_is25xX0xx_erase(const struct device *flash, off_t offset, 
 	if (ret) {
 		return ret;
 	}
+
+#if CONFIG_FLASH_MSPI_HANDLE_CACHE && CONFIG_FLASH_MSPI_XIP_READ
+	if (cfg->tar_xip_cfg.enable) {
+		uint32_t xip_addr = cfg->xip_base_addr + cfg->tar_xip_cfg.address_offset + addr;
+
+		if (!buf_in_nocache((uintptr_t)xip_addr, size)) {
+			if (size > CONFIG_FLASH_MSPI_RANGE_HANDLE_CACHE_SIZE) {
+				sys_cache_data_flush_and_invd_all();
+			} else {
+				sys_cache_data_invd_range((void *)xip_addr, size);
+			}
+		}
+	}
+#endif
 
 	release(flash);
 
