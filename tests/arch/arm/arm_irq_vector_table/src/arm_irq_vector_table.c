@@ -247,13 +247,20 @@ const vth __irq_vector_table _irq_vector_table[] = {
 extern void stimer_isr(void);
 #define TIMER_IRQ_NUM DT_IRQN(DT_INST(0, ambiq_stimer))
 #define TIMER_IRQ_HANDLER stimer_isr
+#if defined(CONFIG_SOC_SERIES_APOLLO5X)
+#define TIMER_IRQ_COUNT CONFIG_AMBIQ_STIMER_NUM_COMPARATORS
+#endif
 #else
 #define TIMER_IRQ_NUM 0
 #endif /* CONFIG_AMBIQ_STIMER_TIMER */
 
 #if defined(CONFIG_SOC_SERIES_APOLLO5X)
-#define IRQ_VECTOR_TABLE_SIZE (MAX(TIMER0_IRQn + AM_HAL_INTERNAL_TIMER_NUM_A + 1, \
-				MAX(_ISR_OFFSET + 3, TIMER_IRQ_NUM + 2)))
+#ifndef TIMER_IRQ_COUNT
+#define TIMER_IRQ_COUNT 2
+#endif
+#define IRQ_VECTOR_TABLE_SIZE                                                                      \
+	(MAX(TIMER0_IRQn + AM_HAL_INTERNAL_TIMER_NUM_A + 1,                                        \
+	     MAX(_ISR_OFFSET + 3, TIMER_IRQ_NUM + TIMER_IRQ_COUNT)))
 #else
 #define IRQ_VECTOR_TABLE_SIZE (MAX(_ISR_OFFSET + 3, TIMER_IRQ_NUM + 2))
 #endif /* CONFIG_SOC_SERIES_APOLLO5X */
@@ -266,6 +273,9 @@ const vth __irq_vector_table _irq_vector_table[IRQ_VECTOR_TABLE_SIZE] = {
 	[TIMER_IRQ_NUM] = TIMER_IRQ_HANDLER,
 #if defined(CONFIG_SOC_SERIES_APOLLO3X) || defined(CONFIG_SOC_SERIES_APOLLO4X)
 	[TIMER_IRQ_NUM + 1] = TIMER_IRQ_HANDLER,
+#endif
+#if defined(CONFIG_SOC_SERIES_APOLLO5X)
+	[TIMER_IRQ_NUM + 1 ... TIMER_IRQ_NUM + TIMER_IRQ_COUNT - 1] = TIMER_IRQ_HANDLER,
 #endif
 #endif
 #ifdef CONFIG_SOC_SERIES_APOLLO5X
