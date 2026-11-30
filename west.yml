@@ -37,6 +37,12 @@ manifest:
     - name: acpica
       revision: 8d24867bc9c9d81c81eeac59391cda59333affd4
       path: modules/lib/acpica
+    - name: ambiqhal_ambiq
+      remote: github_ambiqmicro
+      path: modules/hal/ambiq
+      revision: 2a08150dc4f65b271dbcc1653ddd529e370a8e6d
+      groups:
+        - hal
     - name: babblesim_base
       remote: babblesim
       repo-path: base
@@ -161,12 +167,6 @@ manifest:
     - name: hal_afbr
       revision: 4e1eea7ea283db9d9ce529b0e9f89c0b5c2660e3
       path: modules/hal/afbr
-      groups:
-        - hal
-    - name: hal_ambiq_internal
-      remote: github_ambiqmicro
-      path: modules/hal/ambiq
-      revision: 6889454d8fd1b7e1a4793beff3c53edbe07c045e
       groups:
         - hal
     - name: hal_atmel
