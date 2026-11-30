@@ -181,7 +181,7 @@ Additional Resources
 .. _Zephyr Tech Talks: https://www.zephyrproject.org/tech-talks
 .. _Ambiq Products: https://ambiq.com/products/
 .. _Ambiq Content Portal: https://contentportal.ambiq.com/
-.. _Ambiq HAL Repository: https://github.com/AmbiqMicro/hal_ambiq_internal
+.. _Ambiq HAL Repository: https://github.com/AmbiqMicro/ambiqhal_ambiq
 
 .. _release notes:
    https://github.com/AmbiqMicro/ambiqzephyr/releases
