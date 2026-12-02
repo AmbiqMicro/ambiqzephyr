@@ -42,6 +42,7 @@ struct spi_ambiq_data {
 	am_hal_ios_config_t ios_cfg;
 	void *ios_handler;
 	struct k_sem spim_wrcmp_sem;
+	struct k_sem spim_rdcmp_sem;
 };
 
 #define AMBIQ_SPID_TX_BUFSIZE_MAX 1023
@@ -91,8 +92,19 @@ static void spi_ambiq_isr(const struct device *dev)
 
 	am_hal_ios_interrupt_status_get(data->ios_handler, false, &ui32Status);
 	am_hal_ios_interrupt_clear(data->ios_handler, ui32Status);
+	if (ui32Status & AM_HAL_IOS_INT_FSIZE) {
+		am_hal_ios_interrupt_service(data->ios_handler, AM_HAL_IOS_INT_FSIZE);
+	}
 	if (ui32Status & AM_HAL_IOS_INT_XCMPWR) {
 		k_sem_give(&data->spim_wrcmp_sem);
+	}
+	if (ui32Status & AM_HAL_IOS_INT_XCMPRF) {
+		uint32_t used_space;
+		uint32_t status = am_hal_ios_fifo_space_used(data->ios_handler, &used_space);
+
+		if (status == AM_HAL_STATUS_SUCCESS && used_space == 0) {
+			k_sem_give(&data->spim_rdcmp_sem);
+		}
 	}
 }
 
@@ -196,8 +208,8 @@ static int spi_config(const struct device *dev, const struct spi_config *config)
 	}
 
 	am_hal_ios_interrupt_clear(data->ios_handler, AM_HAL_IOS_INT_ALL);
-	am_hal_ios_interrupt_enable(data->ios_handler, AMBIQ_SPID_INT_ERR | AM_HAL_IOS_INT_IOINTW |
-							       AMBIQ_SPID_XCMP_INT);
+	am_hal_ios_interrupt_enable(data->ios_handler, AMBIQ_SPID_INT_ERR | AM_HAL_IOS_INT_FSIZE |
+						       AM_HAL_IOS_INT_IOINTW | AMBIQ_SPID_XCMP_INT);
 
 	ctx->config = config;
 
@@ -222,6 +234,7 @@ static int spi_ambiq_xfer(const struct device *dev, const struct spi_config *con
 			 * Check if any more data available
 			 */
 			if (!used_space) {
+				k_sem_reset(&data->spim_rdcmp_sem);
 				if (ctx->tx_buf) {
 					/*  Copy data into FIFO */
 					ret = am_hal_ios_fifo_write(data->ios_handler,
@@ -252,6 +265,8 @@ static int spi_ambiq_xfer(const struct device *dev, const struct spi_config *con
 						AM_HAL_IOS_REQ_FIFO_UPDATE_CTR,
 						NULL);
 				spi_ambiq_inform(dev);
+				/* Keep IOS active until the controller reads the queued data. */
+				(void)k_sem_take(&data->spim_rdcmp_sem, K_FOREVER);
 				spi_context_update_tx(ctx, 1, num_written);
 			}
 		} else if (spi_context_rx_on(ctx)) {
@@ -290,11 +305,11 @@ static int spi_ambiq_xfer(const struct device *dev, const struct spi_config *con
 end:
 	if (ret != 0) {
 		spi_ambiq_reset(dev);
-	} else {
-		spi_context_complete(ctx, dev, ret);
+		return -EIO;
 	}
 
-	return ret;
+	spi_context_complete(ctx, dev, 0);
+	return spi_context_wait_for_completion(ctx);
 }
 
 static int spi_ambiq_transceive(const struct device *dev, const struct spi_config *config,
@@ -461,7 +476,8 @@ static int spi_ambiq_pm_action(const struct device *dev, enum pm_device_action a
 	static struct spi_ambiq_data spi_ambiq_data##n = {                                 \
 		SPI_CONTEXT_INIT_LOCK(spi_ambiq_data##n, ctx),                                 \
 		SPI_CONTEXT_INIT_SYNC(spi_ambiq_data##n, ctx),                                 \
-		.spim_wrcmp_sem = Z_SEM_INITIALIZER(spi_ambiq_data##n.spim_wrcmp_sem, 0, 1)};  \
+		.spim_wrcmp_sem = Z_SEM_INITIALIZER(spi_ambiq_data##n.spim_wrcmp_sem, 0, 1),   \
+	.spim_rdcmp_sem = Z_SEM_INITIALIZER(spi_ambiq_data##n.spim_rdcmp_sem, 0, 1)};  \
 	static const struct spi_ambiq_config spi_ambiq_config##n = {                       \
 		.int_gpios = GPIO_DT_SPEC_INST_GET(n, int_gpios),                              \
 		.base = DT_REG_ADDR(DT_INST_PARENT(n)),                                        \

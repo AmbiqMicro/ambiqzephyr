@@ -32,6 +32,7 @@ config SPI_AMBIQ_SPID
 	bool "AMBIQ SPI Device driver"
 	default y
 	depends on DT_HAS_AMBIQ_SPID_ENABLED
+	depends on SPI_PERIPHERAL
 	select GPIO
 	select PINCTRL
 	select AMBIQ_HAL
