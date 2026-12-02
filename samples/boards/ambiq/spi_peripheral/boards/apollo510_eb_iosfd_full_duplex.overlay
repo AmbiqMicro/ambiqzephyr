@@ -1,0 +1,10 @@
+/*
+ * Copyright (c) 2026 Ambiq Micro Inc.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include "apollo510_eb_iosfd0.overlay"
+
+&iosfd0 {
+	rx-channel = <&iosfd1>;
+};

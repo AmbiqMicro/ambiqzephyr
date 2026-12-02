@@ -1,0 +1,47 @@
+/*
+ * Copyright (c) 2026 Ambiq Micro Inc.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+&pinctrl {
+	spi0_default: spi0_default {
+		group1 {
+			pinmux = <M0SCK_P5>, <M0MOSI_P6>;
+		};
+
+		group2 {
+			pinmux = <M0MISO_P7>;
+			input-enable;
+		};
+	};
+
+	spid_fd_default: spid_fd_default {
+		group1 {
+			pinmux = <SLFDSCK_P0>, <SLFDMOSI_P1>, <SLFDnCE_P3>;
+			input-enable;
+		};
+
+		group2 {
+			pinmux = <SLFDMISO_P2>;
+		};
+	};
+};
+
+&iom0 {
+	i2c {
+		status = "disabled";
+	};
+
+	spi {
+		pinctrl-0 = <&spi0_default>;
+		pinctrl-names = "default";
+		clock-frequency = <DT_FREQ_K(100)>;
+		status = "okay";
+
+		controller_spi: test-spi-dev@0 {
+			compatible = "vnd,spi-device";
+			reg = <0>;
+			spi-max-frequency = <100000>;
+		};
+	};
+};

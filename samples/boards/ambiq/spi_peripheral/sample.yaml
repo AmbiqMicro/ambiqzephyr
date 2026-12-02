@@ -1,0 +1,53 @@
+sample:
+  name: Ambiq SPI peripheral loopback
+common:
+  filter: dt_nodelabel_enabled("controller_spi") and dt_nodelabel_enabled("peripheral_spi")
+  tags:
+    - spi
+  harness: console
+  harness_config:
+    type: one_line
+    regex:
+      - "SPI peripheral sample passed"
+tests:
+  sample.boards.ambiq.spi_peripheral:
+    platform_exclude:
+      - apollo330mP_evb
+      - apollo510dL_evb
+    integration_platforms:
+      - apollo510_eb
+      - apollo510_evb
+  sample.boards.ambiq.spi_peripheral.iosfd0:
+    platform_allow:
+      - apollo510_eb
+    integration_platforms:
+      - apollo510_eb
+    extra_args: DTC_OVERLAY_FILE=boards/apollo510_eb_iosfd0.overlay
+  sample.boards.ambiq.spi_peripheral.iosfd1:
+    platform_allow:
+      - apollo510_eb
+    integration_platforms:
+      - apollo510_eb
+    extra_args: DTC_OVERLAY_FILE=boards/apollo510_eb_iosfd1.overlay
+  sample.boards.ambiq.spi_peripheral.full_duplex:
+    platform_allow:
+      - apollo510_eb
+    integration_platforms:
+      - apollo510_eb
+    extra_args: DTC_OVERLAY_FILE=boards/apollo510_eb_iosfd_full_duplex.overlay
+  sample.boards.ambiq.spi_peripheral.receive_only:
+    platform_allow:
+      - apollo510_eb
+    integration_platforms:
+      - apollo510_eb
+    extra_args:
+      - DTC_OVERLAY_FILE=boards/apollo510_eb_iosfd0.overlay
+      - EXTRA_CONF_FILE=receive_only.conf
+  sample.boards.ambiq.spi_peripheral.build_only:
+    build_only: true
+    platform_allow:
+      - apollo330mP_evb
+      - apollo510dL_evb
+    integration_platforms:
+      - apollo330mP_evb
+      - apollo510dL_evb

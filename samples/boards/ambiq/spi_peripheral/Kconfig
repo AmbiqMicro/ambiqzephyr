@@ -1,0 +1,9 @@
+# Copyright (c) 2026 Ambiq Micro Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+config SAMPLE_SPI_RECEIVE_ONLY
+	bool "Receive only"
+	help
+	  Receive data from the SPI controller without driving MISO.
+
+source "Kconfig.zephyr"

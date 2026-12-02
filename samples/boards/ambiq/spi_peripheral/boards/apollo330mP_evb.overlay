@@ -1,0 +1,21 @@
+/*
+ * Copyright (c) 2026 Ambiq Micro Inc.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include "apollo5x_iosfd.dtsi"
+
+&iom0 {
+	spi {
+		pinctrl-1 = <&spi0_sleep>;
+		pinctrl-names = "default", "sleep";
+		cs-gpios = <&gpio0_31 4 GPIO_ACTIVE_LOW>;
+	};
+};
+
+peripheral_spi: &iosfd0 {
+	pinctrl-0 = <&spid_fd_default>;
+	pinctrl-names = "default";
+	rx-channel = <&iosfd1>;
+	status = "okay";
+};
