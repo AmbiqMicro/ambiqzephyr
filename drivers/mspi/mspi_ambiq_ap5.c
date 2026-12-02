@@ -13,6 +13,7 @@ LOG_LEVEL_SET(CONFIG_MSPI_LOG_LEVEL);
 #include <zephyr/sys/util.h>
 #include <zephyr/pm/device.h>
 #include <zephyr/pm/device_runtime.h>
+#include <zephyr/pm/policy.h>
 #include <zephyr/drivers/pinctrl.h>
 #include <zephyr/drivers/mspi.h>
 #include <zephyr/drivers/gpio.h>
@@ -1755,6 +1756,7 @@ static int mspi_dma_transceive(const struct device          *controller,
 	am_hal_mspi_dma_transfer_t trans;
 	int                        ret      = 0;
 	int                        cfg_flag = 0;
+	bool dtcm_lock = false;
 
 	if (xfer->num_packet == 0 ||
 	    !xfer->packets ||
@@ -1775,6 +1777,16 @@ static int mspi_dma_transceive(const struct device          *controller,
 		} else {
 			ret = cfg_flag;
 			goto dma_err;
+		}
+	}
+
+	if (!ctx->xfer.async) {
+		for (uint32_t i = 0; i < ctx->xfer.num_packet && !dtcm_lock; i++) {
+			dtcm_lock = ambiq_buf_in_dtcm((uintptr_t)ctx->xfer.packets[i].data_buf,
+						      ctx->xfer.packets[i].num_bytes);
+		}
+		if (dtcm_lock) {
+			pm_policy_state_lock_get(PM_STATE_SUSPEND_TO_RAM, PM_ALL_SUBSTATES);
 		}
 	}
 
@@ -1846,6 +1858,9 @@ static int mspi_dma_transceive(const struct device          *controller,
 	}
 
 dma_err:
+	if (dtcm_lock) {
+		pm_policy_state_lock_put(PM_STATE_SUSPEND_TO_RAM, PM_ALL_SUBSTATES);
+	}
 	mspi_context_release(ctx);
 	return ret;
 }
