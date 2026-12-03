@@ -485,6 +485,7 @@ static int avrcp_send(struct bt_avrcp *avrcp, struct net_buf *buf, bt_avctp_cr_t
 	return 0;
 }
 
+#if defined(CONFIG_BT_AVRCP_BROWSING)
 static struct net_buf *avrcp_create_browsing_pdu(struct bt_avrcp *avrcp)
 {
 	return bt_avctp_create_pdu(NULL);
@@ -507,6 +508,8 @@ static int avrcp_browsing_send(struct bt_avrcp *avrcp, struct net_buf *buf, bt_a
 
 	return 0;
 }
+
+#endif /* CONFIG_BT_AVRCP_BROWSING */
 
 static int bt_avrcp_send_unit_info_err_rsp(struct bt_avrcp *avrcp, uint8_t tid)
 {
@@ -1245,6 +1248,7 @@ int bt_avrcp_disconnect(struct bt_conn *conn)
 		return -ENOTCONN;
 	}
 
+#if defined(CONFIG_BT_AVRCP_BROWSING)
 	if (avrcp->browsing_session.br_chan.chan.conn != NULL) {
 		/* If browsing session is still active, disconnect it first */
 		err = bt_avrcp_browsing_disconnect(conn);
@@ -1254,6 +1258,7 @@ int bt_avrcp_disconnect(struct bt_conn *conn)
 		}
 	}
 
+#endif /* CONFIG_BT_AVRCP_BROWSING */
 	err = bt_avctp_disconnect(&(avrcp->session));
 	if (err < 0) {
 		LOG_DBG("AVCTP Disconnect failed");
