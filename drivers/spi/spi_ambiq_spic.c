@@ -48,6 +48,7 @@ struct spi_ambiq_data {
 	am_hal_iom_config_t iom_cfg;
 	void *iom_handler;
 	bool cont;
+	bool runtime_pm_held;
 	ATOMIC_DEFINE(pm_policy_flag, SPI_AMBIQ_PM_POLICY_FLAG_COUNT);
 	bool dma_mode;
 	bool pm_state_retained;
@@ -110,9 +111,9 @@ static void spi_ambiq_reset(const struct device *dev)
 
 	/* cancel timed out transaction */
 	am_hal_iom_disable(data->iom_handler);
+	_spi_context_cs_control(ctx, false, true);
 	/* NULL config to trigger reconfigure on next xfer */
 	ctx->config = NULL;
-	spi_context_cs_control(ctx, false);
 	/* signal any thread waiting on sync semaphore */
 	spi_context_complete(ctx, dev, -ETIMEDOUT);
 	/* clean up for next xfer */
@@ -267,7 +268,7 @@ static int spi_ambiq_xfer_half_duplex(const struct device *dev, am_hal_iom_dir_e
 		trans.pui32TxBuffer = (uint32_t *)ctx->tx_buf;
 		trans.pui32RxBuffer = (uint32_t *)ctx->rx_buf;
 		ctx_update(ctx, 1, cur_num);
-		if ((!spi_context_tx_buf_on(ctx)) && (!spi_context_rx_on(ctx))) {
+		if ((!spi_context_tx_buf_on(ctx)) && (!spi_context_rx_buf_on(ctx))) {
 			is_last = true;
 		}
 		if (data->dma_mode) {
@@ -420,6 +421,7 @@ static int spi_ambiq_transceive(const struct device *dev, const struct spi_confi
 {
 	const struct spi_ambiq_config *cfg = dev->config;
 	struct spi_ambiq_data *data = dev->data;
+	int pm_ret;
 	int ret = 0;
 
 	if (!tx_bufs && !rx_bufs) {
@@ -430,11 +432,12 @@ static int spi_ambiq_transceive(const struct device *dev, const struct spi_confi
 	spi_context_lock(&data->ctx, false, NULL, NULL, config);
 
 	/* Prevent driver from being suspended by PM until SPI transaction is complete */
-	if (!data->cont) {
+	if (!data->runtime_pm_held) {
 		ret = pm_device_runtime_get(dev);
 		if (ret < 0) {
 			goto context_release;
 		}
+		data->runtime_pm_held = true;
 	}
 
 	spi_ambiq_pm_policy_state_lock_get(dev);
@@ -453,23 +456,26 @@ static int spi_ambiq_transceive(const struct device *dev, const struct spi_confi
 xfer_end:
 	spi_ambiq_pm_policy_state_lock_put(dev);
 
-	if (ret < 0 || !data->cont) {
+	if (ret < 0) {
 		data->cont = false;
+		_spi_context_cs_control(&data->ctx, false, true);
+	}
+	if (!data->cont) {
 		if (IS_ENABLED(CONFIG_PM_DEVICE_RUNTIME_ASYNC) &&
 		    (cfg->pm_autosuspend_delay_ms > 0)) {
-			(void)pm_device_runtime_put_async(dev,
-							  K_MSEC(cfg->pm_autosuspend_delay_ms));
+			pm_ret = pm_device_runtime_put_async(dev,
+							     K_MSEC(cfg->pm_autosuspend_delay_ms));
 		} else {
-			(void)pm_device_runtime_put(dev);
+			pm_ret = pm_device_runtime_put(dev);
+		}
+		data->runtime_pm_held = pm_ret < 0;
+		if (ret == 0) {
+			ret = pm_ret;
 		}
 	}
 
 context_release:
-	if (ret < 0) {
-		spi_context_unlock_unconditionally(&data->ctx);
-	} else {
-		spi_context_release(&data->ctx, ret);
-	}
+	spi_context_release(&data->ctx, ret);
 
 	return ret;
 }
@@ -478,23 +484,25 @@ static int spi_ambiq_release(const struct device *dev, const struct spi_config *
 {
 	struct spi_ambiq_data *data = dev->data;
 	am_hal_iom_status_t iom_status;
-	bool held;
 	int ret = 0;
+
+#ifdef CONFIG_MULTITHREADING
+	if (k_sem_take(&data->ctx.lock, K_NO_WAIT) != 0) {
+		return -EBUSY;
+	}
+#endif
 
 	/* Lock device to safely check status */
 	if (k_mutex_lock(&data->dev_lock, K_MSEC(100)) == 0) {
 		/* mutex successfully locked */
 	} else {
 		printf("Cannot lock SPI device\n");
+		spi_context_release(&data->ctx, -EBUSY);
 		return -EBUSY;
 	}
 
-	held = data->cont;
-	if (!held) {
-		ret = pm_device_runtime_get(dev);
-		if (ret < 0) {
-			goto release_end;
-		}
+	if (!data->runtime_pm_held) {
+		goto release_end;
 	}
 
 	am_hal_iom_status_get(data->iom_handler, &iom_status);
@@ -502,19 +510,19 @@ static int spi_ambiq_release(const struct device *dev, const struct spi_config *
 	if ((iom_status.bStatIdle != IOM0_STATUS_IDLEST_IDLE) ||
 	    (iom_status.bStatCmdAct == IOM0_STATUS_CMDACT_ACTIVE) ||
 	    (iom_status.ui32NumPendTransactions)) {
-		ret = -EBUSY;
-		if (!held) {
-			(void)pm_device_runtime_put(dev);
-		}
-		goto release_end;
+		k_mutex_unlock(&data->dev_lock);
+		spi_context_release(&data->ctx, -EBUSY);
+		return -EBUSY;
 	}
 
 	data->cont = false;
-	spi_context_unlock_unconditionally(&data->ctx);
-	(void)pm_device_runtime_put(dev);
+	_spi_context_cs_control(&data->ctx, false, true);
+	ret = pm_device_runtime_put(dev);
+	data->runtime_pm_held = ret < 0;
 
 release_end:
 	k_mutex_unlock(&data->dev_lock);
+	spi_context_unlock_unconditionally(&data->ctx);
 	return ret;
 }
 
