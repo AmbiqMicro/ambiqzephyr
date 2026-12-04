@@ -103,6 +103,11 @@ struct uart_ambiq_data {
 #ifdef CONFIG_UART_ASYNC_API
 	struct uart_ambiq_async_data async;
 #endif
+#ifdef CONFIG_PM_DEVICE_RUNTIME
+	struct k_work pm_put_work;
+	const struct device *pm_dev;
+	bool pm_put_pending;
+#endif
 	bool tx_poll_trans_on;
 	bool tx_int_trans_on;
 };
@@ -214,9 +219,51 @@ static inline void uart_ambiq_hal_irq_clear(const struct device *dev, uint32_t s
 #endif
 }
 
+static int uart_ambiq_pm_lock(const struct device *dev, bool acquire);
+
+#if defined(CONFIG_PM_DEVICE_RUNTIME) || defined(CONFIG_UART_ASYNC_API)
+static void uart_ambiq_pm_busy_clear(const struct device *dev)
+{
+	const struct uart_ambiq_data *data = dev->data;
+
+#ifdef CONFIG_PM_DEVICE_RUNTIME
+	if (data->pm_put_pending) {
+		return;
+	}
+#endif
+#ifdef CONFIG_UART_ASYNC_API
+	if (data->async.tx.enabled || data->async.rx.enabled) {
+		return;
+	}
+#endif
+	pm_device_busy_clear(dev);
+}
+#endif
+
+#ifdef CONFIG_PM_DEVICE_RUNTIME
+static void uart_ambiq_pm_put_work(struct k_work *work)
+{
+	struct uart_ambiq_data *data = CONTAINER_OF(work, struct uart_ambiq_data, pm_put_work);
+	int ret = uart_ambiq_pm_lock(data->pm_dev, false);
+
+	if (ret < 0) {
+		LOG_ERR("Failed to release UART PM reference (%d)", ret);
+		return;
+	}
+
+	unsigned int key = irq_lock();
+
+	/* A new last put may have queued the work again after the handoff. */
+	data->pm_put_pending = (k_work_busy_get(work) & K_WORK_QUEUED) != 0;
+	uart_ambiq_pm_busy_clear(data->pm_dev);
+	irq_unlock(key);
+}
+#endif
+
 static int uart_ambiq_configure(const struct device *dev, const struct uart_config *cfg)
 {
 	struct uart_ambiq_data *data = dev->data;
+	int ret;
 
 #if defined(CONFIG_SOC_SERIES_APOLLO2X)
 	const struct uart_ambiq_config *config = dev->config;
@@ -276,9 +323,15 @@ static int uart_ambiq_configure(const struct device *dev, const struct uart_conf
 		return -ENOTSUP;
 	}
 
+	ret = uart_ambiq_pm_lock(dev, true);
+	if (ret < 0) {
+		return ret;
+	}
+
 	am_hal_uart_config(config->inst_idx, &data->hal_cfg);
 	am_hal_uart_fifo_config(config->inst_idx,
 				AM_HAL_UART_TX_FIFO_1_2 | AM_HAL_UART_RX_FIFO_1_2);
+	(void)uart_ambiq_pm_lock(dev, false);
 
 	data->uart_cfg = *cfg;
 	return 0;
@@ -429,7 +482,14 @@ static int uart_ambiq_configure(const struct device *dev, const struct uart_conf
 	}
 #endif
 
-	if (am_hal_uart_configure(data->uart_handler, &data->hal_cfg) != AM_HAL_STATUS_SUCCESS) {
+	ret = uart_ambiq_pm_lock(dev, true);
+	if (ret < 0) {
+		return ret;
+	}
+
+	ret = am_hal_uart_configure(data->uart_handler, &data->hal_cfg);
+	(void)uart_ambiq_pm_lock(dev, false);
+	if (ret != AM_HAL_STATUS_SUCCESS) {
 		return -EINVAL;
 	}
 
@@ -786,7 +846,6 @@ static void uart_ambiq_irq_callback_set(const struct device *dev, uart_irq_callb
 #ifdef CONFIG_UART_ASYNC_API
 static void async_timer_stop(struct k_work_delayable *work);
 static void async_user_callback(const struct device *dev, struct uart_event *evt);
-static void uart_ambiq_async_pm_lock(const struct device *dev, bool acquire);
 static int uart_ambiq_async_tx_abort(const struct device *dev);
 static int uart_ambiq_async_rx_disable(const struct device *dev);
 static void uart_ambiq_async_rx_read(const struct device *dev);
@@ -820,6 +879,11 @@ static int uart_ambiq_init(const struct device *dev)
 		ret = -EIO;
 		goto end;
 	}
+#endif
+
+#ifdef CONFIG_PM_DEVICE_RUNTIME
+	data->pm_dev = dev;
+	k_work_init(&data->pm_put_work, uart_ambiq_pm_put_work);
 #endif
 
 	ret = uart_ambiq_configure(dev, &data->uart_cfg);
@@ -991,8 +1055,8 @@ void uart_ambiq_isr(const struct device *dev)
 				async_timer_stop(&data->async.tx.timeout_work);
 				data->async.tx.enabled = false;
 				data->tx_int_trans_on = false;
-				uart_ambiq_async_pm_lock(dev, false);
 				async_user_callback(dev, &tx_done);
+				(void)uart_ambiq_pm_lock(dev, false);
 			}
 		}
 	}
@@ -1048,29 +1112,87 @@ static void async_user_callback(const struct device *dev, struct uart_event *evt
 	}
 }
 
-static void uart_ambiq_async_pm_lock(const struct device *dev, bool acquire)
-{
-	struct uart_ambiq_data *data = dev->data;
+#endif /* CONFIG_UART_ASYNC_API */
 
+static int uart_ambiq_pm_lock(const struct device *dev, bool acquire)
+{
+	unsigned int key;
+	int ret;
+
+	if (acquire) {
+		key = irq_lock();
+		bool can_wait = !k_is_in_isr() && arch_irq_unlocked(key);
+
+		if (!can_wait && pm_device_runtime_is_enabled(dev)) {
+			enum pm_device_state state;
+
+			/* Locked callers can only use the PM core's active fast path. */
+			if (pm_device_runtime_usage(dev) <= 0 ||
+			    pm_device_state_get(dev, &state) < 0 ||
+			    state != PM_DEVICE_STATE_ACTIVE) {
+				irq_unlock(key);
+				return -EWOULDBLOCK;
+			}
+		}
+		if (can_wait) {
+			irq_unlock(key);
+		}
+		ret = pm_device_runtime_get(dev);
+		if (!can_wait) {
+			irq_unlock(key);
+		}
+	} else {
+#ifdef CONFIG_PM_DEVICE_RUNTIME
+		key = irq_lock();
+		/* A last put from a locked thread could wait for the PM semaphore. */
+		bool defer = !arch_irq_unlocked(key) && !k_is_in_isr() && !k_is_pre_kernel() &&
+			     pm_device_runtime_usage(dev) == 1;
+
+		irq_unlock(key);
+		ret = defer ? -EBUSY : pm_device_runtime_put_async(dev, K_NO_WAIT);
+		if (ret == -EBUSY && (defer || k_is_in_isr())) {
+			struct uart_ambiq_data *data = dev->data;
+
+			/* Prevent runtime PM from being re-enabled before the handoff. */
+			key = irq_lock();
+			data->pm_put_pending = true;
+			pm_device_busy_set(dev);
+			ret = k_work_submit(&data->pm_put_work);
+			irq_unlock(key);
+			if (ret < 0) {
+				LOG_ERR("Failed to submit UART PM put work (%d)", ret);
+			}
+			return ret < 0 ? ret : 0;
+		}
+#else
+		ret = 0;
+#endif
+	}
+	if (ret < 0) {
+		return ret;
+	}
+#ifdef CONFIG_UART_ASYNC_API
+	key = irq_lock();
 	if (acquire) {
 #if defined(CONFIG_SOC_AMBIQ_APOLLO5X_BLE_LP) && defined(CONFIG_SOC_APOLLO510B)
 		pm_policy_state_lock_get(PM_STATE_SUSPEND_TO_IDLE, PM_ALL_SUBSTATES);
 #endif
 		pm_policy_state_lock_get(PM_STATE_SUSPEND_TO_RAM, PM_ALL_SUBSTATES);
 		pm_policy_state_lock_get(PM_STATE_SUSPEND_TO_DISK, PM_ALL_SUBSTATES);
-		pm_device_busy_set(dev);
 	} else {
 #if defined(CONFIG_SOC_AMBIQ_APOLLO5X_BLE_LP) && defined(CONFIG_SOC_APOLLO510B)
 		pm_policy_state_lock_put(PM_STATE_SUSPEND_TO_IDLE, PM_ALL_SUBSTATES);
 #endif
 		pm_policy_state_lock_put(PM_STATE_SUSPEND_TO_RAM, PM_ALL_SUBSTATES);
 		pm_policy_state_lock_put(PM_STATE_SUSPEND_TO_DISK, PM_ALL_SUBSTATES);
-		if (!data->async.tx.enabled && !data->async.rx.enabled) {
-			pm_device_busy_clear(dev);
-		}
+		uart_ambiq_pm_busy_clear(dev);
 	}
+	irq_unlock(key);
+#endif
+	return ret;
 }
 
+#ifdef CONFIG_UART_ASYNC_API
 static int uart_ambiq_async_callback_set(const struct device *dev, uart_callback_t callback,
 					 void *user_data)
 {
@@ -1100,9 +1222,15 @@ static int uart_ambiq_async_tx(const struct device *dev, const uint8_t *buf, siz
 		return -EINVAL;
 	}
 
+	ret = uart_ambiq_pm_lock(dev, true);
+	if (ret < 0) {
+		return ret;
+	}
+
 	key = irq_lock();
 	if (data->async.tx.enabled) {
 		irq_unlock(key);
+		(void)uart_ambiq_pm_lock(dev, false);
 		LOG_WRN("UART DMA busy");
 		return -EBUSY;
 	}
@@ -1121,19 +1249,19 @@ static int uart_ambiq_async_tx(const struct device *dev, const uint8_t *buf, siz
 	uart_tx.ui32NumBytes = len;
 	uart_tx.pui32TxBuffer = (uint32_t *)buf;
 
-	uart_ambiq_async_pm_lock(dev, true);
 	uart_ambiq_hal_irq_clear(dev, AM_HAL_UART_INT_TXCMP);
 	if (am_hal_uart_dma_transfer(data->uart_handler, &uart_tx) != AM_HAL_STATUS_SUCCESS) {
-		uart_ambiq_async_pm_lock(dev, false);
+		irq_unlock(key);
+		(void)uart_ambiq_pm_lock(dev, false);
 		ret = -EIO;
 		LOG_ERR("Error starting Tx DMA (%d)", ret);
-		irq_unlock(key);
 		return ret;
 	}
 
 	data->tx_poll_trans_on = false;
 	data->tx_int_trans_on = true;
 	data->async.tx.enabled = true;
+	pm_device_busy_set(dev);
 	data->async.tx.dma_done = false;
 	data->async.tx.timeout =
 		data->uart_cfg.flow_ctrl == UART_CFG_FLOW_CTRL_NONE ? SYS_FOREVER_US : timeout;
@@ -1164,7 +1292,6 @@ static int uart_ambiq_async_tx_abort(const struct device *dev)
 	uart_ambiq_hal_irq_disable(dev, UART_AMBIQ_ASYNC_TX_IRQS);
 	data->async.tx.enabled = false;
 	data->tx_int_trans_on = false;
-	uart_ambiq_async_pm_lock(dev, false);
 
 	struct uart_event tx_aborted = {
 		.type = UART_TX_ABORTED,
@@ -1173,6 +1300,7 @@ static int uart_ambiq_async_tx_abort(const struct device *dev)
 	};
 	async_user_callback(dev, &tx_aborted);
 	irq_unlock(key);
+	(void)uart_ambiq_pm_lock(dev, false);
 
 	return 0;
 }
@@ -1247,10 +1375,10 @@ static int uart_ambiq_async_rx_disable(const struct device *dev)
 		data->async.rx.next_len = 0;
 	}
 
-	uart_ambiq_async_pm_lock(dev, false);
 	data->async.rx.buf = NULL;
 	async_user_callback(dev, &disabled_event);
 	irq_unlock(key);
+	(void)uart_ambiq_pm_lock(dev, false);
 
 	LOG_DBG("rx: disabled");
 
@@ -1342,24 +1470,30 @@ static int uart_ambiq_async_rx_enable(const struct device *dev, uint8_t *buf, si
 	if (buf == NULL || len == 0) {
 		return -EINVAL;
 	}
+	ret = uart_ambiq_pm_lock(dev, true);
+	if (ret < 0) {
+		return ret;
+	}
 	unsigned int key = irq_lock();
 
 	if (data->async.rx.buf != NULL) {
 		irq_unlock(key);
+		(void)uart_ambiq_pm_lock(dev, false);
 		LOG_WRN("RX was already enabled");
 		return -EBUSY;
 	}
+
 	/* Discard stale bytes and error flags before starting a new RX session. */
 	UARTn(config->inst_idx)->CR_b.RXE = 0;
 	am_hal_uart_rx_fifo_drain(data->uart_handler);
 	UARTn(config->inst_idx)->RSR &= ~UART_AMBIQ_RSR_ERROR_MASK;
 	data->async.rx.enabled = true;
+	pm_device_busy_set(dev);
 	data->async.rx.buf = buf;
 	data->async.rx.len = len;
 	data->async.rx.timeout = timeout;
 
 	data->async.rx.generation++;
-	uart_ambiq_async_pm_lock(dev, true);
 	uart_ambiq_hal_irq_clear(dev, UART_AMBIQ_ASYNC_RX_IRQS);
 	UARTn(config->inst_idx)->CR_b.RXE = 1;
 	uart_ambiq_hal_irq_enable(dev, UART_AMBIQ_ASYNC_RX_IRQS);
@@ -1420,19 +1554,14 @@ static void uart_ambiq_async_rx_timeout(struct k_work *work)
 	irq_unlock(key);
 }
 
-#endif
+#endif /* CONFIG_UART_ASYNC_API */
 
 /**
  * @brief Ambiq UART driver API.
  *
- * Power Management: PM only (not PM + RUNTIME)
- *
- * The UART peripheral must remain powered to receive incoming data at any time.
- * During system suspend (DEEPSLEEP), the HAL sets CR register to 0 to fully disable
- * and power down the peripheral. There is no wake-on-RX capability, so runtime PM
- * would cause RX data loss. The driver uses PM policy locks during DMA operations
- * when buffers are in DTCM to prevent sleep-induced data corruption, but otherwise
- * stays powered to remain ready for asynchronous RX events.
+ * Asynchronous TX and RX hold runtime PM references while active. RX remains
+ * powered until reception is disabled. Applications using polling or
+ * interrupt-driven I/O must keep the device active while accessing it.
  */
 static DEVICE_API(uart, uart_ambiq_driver_api) = {
 	.poll_in = uart_ambiq_poll_in,
