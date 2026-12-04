@@ -85,6 +85,11 @@ static int ambiq_gpio_pin_configure(const struct device *dev, gpio_pin_t pin, gp
 #endif
 	int ret = 0;
 
+	if ((flags & (GPIO_OUTPUT | GPIO_SINGLE_ENDED | GPIO_LINE_OPEN_DRAIN)) ==
+	    (GPIO_OUTPUT | GPIO_SINGLE_ENDED)) {
+		return -ENOTSUP;
+	}
+
 #if defined(CONFIG_SOC_SERIES_APOLLO3X)
 	pin += dev_cfg->offset;
 
