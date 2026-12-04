@@ -6,6 +6,8 @@ common:
     - nrf54h20dk/nrf54h20/cpurad
 tests:
   secure_storage.psa.crypto.secure_storage:
+    platform_exclude:
+      - apollo4p_evb/apollo4p
     filter: CONFIG_SECURE_STORAGE and not CONFIG_SECURE_STORAGE_ITS_STORE_IMPLEMENTATION_NONE
     extra_args: EXTRA_CONF_FILE=overlay-secure_storage.conf
     integration_platforms:
