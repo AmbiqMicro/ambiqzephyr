@@ -44,6 +44,9 @@ struct counter_ambiq_config {
 	struct counter_config_info counter_info;
 	uint32_t instance;
 	uint32_t clk_src;
+#if defined(CONFIG_SOC_SERIES_APOLLO4X)
+	IRQn_Type irq;
+#endif
 	void (*irq_config_func)(void);
 };
 
@@ -505,7 +508,9 @@ static int counter_ambiq_set_alarm(const struct device *dev, uint8_t chan_id,
 	const struct counter_ambiq_config *cfg = dev->config;
 	uint32_t now;
 
+#if !defined(CONFIG_SOC_SERIES_APOLLO4X)
 	counter_ambiq_get_value(dev, &now);
+#endif
 
 	k_spinlock_key_t key = k_spin_lock(&lock);
 
@@ -518,6 +523,22 @@ static int counter_ambiq_set_alarm(const struct device *dev, uint8_t chan_id,
 					  now + alarm_cfg->ticks);
 	} else {
 		am_hal_ctimer_compare_set(cfg->instance, AM_HAL_CTIMER_BOTH, 0, alarm_cfg->ticks);
+	}
+#elif defined(CONFIG_SOC_SERIES_APOLLO4X)
+	const uint32_t compare_mask = AM_HAL_TIMER_MASK(cfg->instance, AM_HAL_TIMER_COMPARE1);
+	const bool relative = (alarm_cfg->flags & COUNTER_ALARM_CFG_ABSOLUTE) == 0;
+
+	am_hal_timer_interrupt_disable(compare_mask);
+	am_hal_timer_interrupt_clear(compare_mask);
+	NVIC_ClearPendingIRQ(cfg->irq);
+
+	now = am_hal_timer_read(cfg->instance);
+	am_hal_timer_compare1_set(cfg->instance,
+				  relative ? now + alarm_cfg->ticks : alarm_cfg->ticks);
+	am_hal_timer_interrupt_enable(compare_mask);
+
+	if (relative && (uint32_t)(am_hal_timer_read(cfg->instance) - now) >= alarm_cfg->ticks) {
+		NVIC_SetPendingIRQ(cfg->irq);
 	}
 #else
 	/* Enable interrupt, due to counter_ambiq_cancel_alarm() disables it*/
@@ -697,6 +718,7 @@ static void counter_ambiq_isr(void *arg)
 		.counter_info = {.max_top_value = UINT32_MAX,                                      \
 				 .flags = COUNTER_CONFIG_INFO_COUNT_UP,                            \
 				 .channels = 1},                                                   \
+		IF_ENABLED(CONFIG_SOC_SERIES_APOLLO4X, (.irq = DT_IRQN(DT_INST_PARENT(idx)),))    \
 		.irq_config_func = counter_irq_config_func_##idx,                                  \
 	};                                                                                         \
 	AMBIQ_COUNTER_CONFIG_FUNC(idx)                                                             \
