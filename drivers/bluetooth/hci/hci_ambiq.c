@@ -13,6 +13,7 @@
 #include <string.h>
 
 #include <zephyr/init.h>
+#include <zephyr/sys/atomic.h>
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/drivers/spi.h>
 #include <zephyr/drivers/bluetooth.h>
@@ -89,6 +90,9 @@ static K_SEM_DEFINE(sem_spi_available, 1, 1);
 static K_SEM_DEFINE(sem_rx_drained, 0, 1);
 #endif
 
+static bool transport_open;
+static atomic_t transport_session;
+
 struct bt_apollo_data {
 	bt_hci_recv_t recv;
 };
@@ -139,6 +143,7 @@ static inline int bt_spi_transceive(void *tx, uint32_t tx_len, void *rx, uint32_
 
 static int spi_send_packet(uint8_t *data, uint16_t len)
 {
+	const atomic_val_t session = atomic_get(&transport_session);
 	int ret = 0;
 	uint16_t fail_count = 0;
 #if (CONFIG_SOC_APOLLO510B)
@@ -147,7 +152,15 @@ static int spi_send_packet(uint8_t *data, uint16_t len)
 
 	while (true) {
 		/* Wait for SPI bus to be available */
-		k_sem_take(&sem_spi_available, K_FOREVER);
+		ret = k_sem_take(&sem_spi_available, K_FOREVER);
+		if (ret != 0) {
+			return ret;
+		}
+
+		if (!transport_open || atomic_get(&transport_session) != session) {
+			k_sem_give(&sem_spi_available);
+			return -ENETDOWN;
+		}
 
 		/* Send the SPI packet to controller */
 		ret = bt_apollo_spi_send(data, len, bt_spi_transceive);
@@ -619,24 +632,30 @@ static int bt_apollo_open(const struct device *dev, bt_hci_recv_t recv)
 	struct bt_apollo_data *hci = dev->data;
 	int ret;
 
+	ret = bt_hci_transport_setup(spi_bus.bus);
+	if (ret != 0) {
+		return ret;
+	}
+
+	ret = k_sem_take(&sem_spi_available, K_FOREVER);
+	if (ret != 0) {
+		return ret;
+	}
+
 	/* Discard any H4 reassembly state left from a previous open/close
 	 * cycle.
 	 */
 	rx_pending_len = 0;
 
 #if (CONFIG_SOC_APOLLO510B)
-	k_sem_reset(&sem_spi_available);
-	k_sem_give(&sem_spi_available); /* restore count to 1 (bus free) */
 	k_sem_reset(&sem_irq);          /* no pending IRQ from previous session */
 	k_sem_reset(&sem_rx_drained);   /* no stale drain signal */
 #endif
 
-	ret = bt_hci_transport_setup(spi_bus.bus);
-	if (ret) {
-		return ret;
-	}
-
 	hci->recv = recv;
+	transport_open = true;
+	(void)atomic_inc(&transport_session);
+	k_sem_give(&sem_spi_available);
 
 #if (CONFIG_SOC_APOLLO510B)
 	ret = bt_apollo_controller_init(spi_send_packet, bt_spi_transceive);
@@ -652,9 +671,14 @@ static int bt_apollo_open(const struct device *dev, bt_hci_recv_t recv)
 #endif
 	if (ret != 0) {
 		LOG_ERR("BT controller initialization failed: %d", ret);
+		k_sem_take(&sem_spi_available, K_FOREVER);
+		transport_open = false;
+		(void)atomic_inc(&transport_session);
 #if !(CONFIG_SOC_APOLLO510B)
 		k_thread_abort(&spi_rx_thread_data);
 #endif
+		hci->recv = NULL;
+		k_sem_give(&sem_spi_available);
 		return ret;
 	}
 
@@ -675,17 +699,31 @@ static int bt_apollo_close(const struct device *dev)
 	int ret;
 	struct bt_apollo_data *hci = dev->data;
 
-	ret = bt_apollo_controller_deinit();
-	if (ret) {
+	ret = k_sem_take(&sem_spi_available, K_FOREVER);
+	if (ret != 0) {
 		return ret;
 	}
 
-	/* Stop RX thread */
-	k_thread_abort(&spi_rx_thread_data);
+	ret = bt_apollo_controller_deinit();
+	if (ret != 0) {
+		k_sem_give(&sem_spi_available);
+		return ret;
+	}
 
-	hci->recv = NULL;
+	transport_open = false;
+	(void)atomic_inc(&transport_session);
 
-	return ret;
+	if (k_current_get() == &spi_rx_thread_data) {
+		hci->recv = NULL;
+		k_sem_give(&sem_spi_available);
+		k_thread_abort(&spi_rx_thread_data);
+	} else {
+		k_thread_abort(&spi_rx_thread_data);
+		hci->recv = NULL;
+		k_sem_give(&sem_spi_available);
+	}
+
+	return 0;
 }
 
 static int bt_apollo_setup(const struct device *dev, const struct bt_hci_setup_params *params)
