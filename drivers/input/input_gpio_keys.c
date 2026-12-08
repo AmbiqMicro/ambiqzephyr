@@ -264,8 +264,9 @@ static int gpio_keys_pm_action(const struct device *dev,
 			}
 
 			if (cfg->polling_mode) {
-				k_work_reschedule(&pin_data[0].work,
-						  K_MSEC(cfg->debounce_interval_ms));
+				/* Keep the deadline of an already scheduled poll. */
+				k_work_schedule(&pin_data[0].work,
+						K_MSEC(cfg->debounce_interval_ms));
 			} else {
 				pin_data[i].cb_data.pin_state = gpio_pin_get_dt(gpio);
 				ret = gpio_pin_interrupt_configure_dt(gpio, GPIO_INT_EDGE_BOTH);
