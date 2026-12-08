@@ -566,6 +566,7 @@ class JLinkBinaryRunner(ZephyrBinaryRunner):
                     time.sleep(1)
                 else:
                     self.logger.error('All flash attempts failed')
+                    raise
 
     def flash(self, **kwargs):
         fname = self.flash_script
