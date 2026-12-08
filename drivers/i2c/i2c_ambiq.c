@@ -290,6 +290,25 @@ static int i2c_ambiq_write(const struct device *dev, struct i2c_msg *hdr_msg,
 	return ret;
 }
 
+static int i2c_ambiq_runtime_get_and_lock(const struct device *dev)
+{
+	struct i2c_ambiq_data *data = dev->data;
+	int ret;
+
+	ret = pm_device_runtime_get(dev);
+	if (ret < 0) {
+		return ret;
+	}
+
+	ret = k_mutex_lock(&data->dev_lock, K_SECONDS(1));
+	if (ret != 0) {
+		(void)pm_device_runtime_put(dev);
+	}
+
+	return ret;
+}
+
+/* Called during initialization or with dev_lock held. */
 static int i2c_ambiq_configure(const struct device *dev, uint32_t dev_config)
 {
 	struct i2c_ambiq_data *data = dev->data;
@@ -298,9 +317,6 @@ static int i2c_ambiq_configure(const struct device *dev, uint32_t dev_config)
 	if (!(I2C_MODE_CONTROLLER & dev_config)) {
 		return -EINVAL;
 	}
-
-	/* Lock device for configuration - use mutex for priority inheritance */
-	k_mutex_lock(&data->dev_lock, K_SECONDS(1));
 
 	switch (I2C_SPEED_GET(dev_config)) {
 	case I2C_SPEED_STANDARD:
@@ -313,8 +329,7 @@ static int i2c_ambiq_configure(const struct device *dev, uint32_t dev_config)
 		data->iom_cfg.ui32ClockFreq = AM_HAL_IOM_1MHZ;
 		break;
 	default:
-		ret = -EINVAL;
-		goto config_end;
+		return -EINVAL;
 	}
 
 	ret = i2c_ambiq_hal_status_to_errno(
@@ -323,8 +338,6 @@ static int i2c_ambiq_configure(const struct device *dev, uint32_t dev_config)
 		data->dev_config = dev_config;
 	}
 
-config_end:
-	k_mutex_unlock(&data->dev_lock);
 	return ret;
 }
 
@@ -333,8 +346,10 @@ static int i2c_ambiq_api_configure(const struct device *dev, uint32_t dev_config
 	struct i2c_ambiq_data *data = dev->data;
 	int ret;
 
-	(void)pm_device_runtime_get(dev);
-	k_mutex_lock(&data->dev_lock, K_SECONDS(1));
+	ret = i2c_ambiq_runtime_get_and_lock(dev);
+	if (ret != 0) {
+		return ret;
+	}
 
 	am_hal_iom_disable(data->iom_handler);
 	ret = i2c_ambiq_configure(dev, dev_config);
@@ -371,11 +386,12 @@ static int i2c_ambiq_transfer(const struct device *dev, struct i2c_msg *msgs, ui
 	}
 
 	/* Prevent driver from being suspended by PM until I2C transaction is complete */
-	(void)pm_device_runtime_get(dev);
+	ret = i2c_ambiq_runtime_get_and_lock(dev);
+	if (ret != 0) {
+		return ret;
+	}
 
 	i2c_ambiq_pm_policy_state_lock_get(dev, msgs, num_msgs);
-
-	k_mutex_lock(&data->dev_lock, K_SECONDS(1));
 
 	for (int i = 0; i < num_msgs; i++) {
 		if (msgs[i].flags & I2C_MSG_READ) {
@@ -402,9 +418,8 @@ static int i2c_ambiq_transfer(const struct device *dev, struct i2c_msg *msgs, ui
 		}
 	}
 
-	k_mutex_unlock(&data->dev_lock);
-
 	i2c_ambiq_pm_policy_state_lock_put(dev);
+	k_mutex_unlock(&data->dev_lock);
 
 	if (IS_ENABLED(CONFIG_PM_DEVICE_RUNTIME_ASYNC) && (cfg->pm_autosuspend_delay_ms > 0)) {
 		(void)pm_device_runtime_put_async(dev, K_MSEC(cfg->pm_autosuspend_delay_ms));
@@ -463,7 +478,10 @@ static int i2c_ambiq_recover_bus(const struct device *dev)
 	}
 
 	/* Lock device for bus recovery - use mutex for priority inheritance */
-	k_mutex_lock(&data->dev_lock, K_SECONDS(1));
+	error = k_mutex_lock(&data->dev_lock, K_SECONDS(1));
+	if (error != 0) {
+		return error;
+	}
 
 	error = gpio_pin_configure_dt(&config->scl, GPIO_OUTPUT_HIGH);
 	if (error != 0) {
