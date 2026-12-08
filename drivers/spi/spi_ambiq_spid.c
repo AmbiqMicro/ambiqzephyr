@@ -155,7 +155,7 @@ static int spi_config(const struct device *dev, const struct spi_config *config)
 		}
 	}
 
-	if (config->operation & SPI_OP_MODE_CONTROLLER) {
+	if (SPI_OP_MODE_GET(config->operation) != SPI_OP_MODE_PERIPHERAL) {
 		LOG_ERR("Controller mode not supported");
 		return -ENOTSUP;
 	}
