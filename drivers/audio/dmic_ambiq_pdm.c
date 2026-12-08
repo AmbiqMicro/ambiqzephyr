@@ -118,9 +118,7 @@ static void dmic_ambiq_rx_dmacpl_handler(const struct device *dev)
 	dma_msg item;
 	struct dmic_ambiq_pdm_data *data = dev->data;
 
-#if defined(CONFIG_SOC_APOLLO510) || defined(CONFIG_SOC_APOLLO510B)
-	PDMn(data->inst_idx)->DMASTAT_b.DMACPL = 0;
-#elif defined(CONFIG_SOC_APOLLO510L) || defined(CONFIG_SOC_APOLLO330P)
+#if defined(CONFIG_SOC_APOLLO510L) || defined(CONFIG_SOC_APOLLO330P)
 	PDMn(data->inst_idx)->DMASTAT_b.DMACPL = 1;
 #endif
 
@@ -163,6 +161,10 @@ static void dmic_ambiq_pdm_isr(const struct device *dev)
 
 	am_hal_pdm_interrupt_status_get(data->pdm_handler, &ui32Status, true);
 	am_hal_pdm_interrupt_clear(data->pdm_handler, ui32Status);
+
+#if defined(CONFIG_SOC_APOLLO510) || defined(CONFIG_SOC_APOLLO510B)
+	(void)am_hal_pdm_interrupt_service(data->pdm_handler, ui32Status, NULL);
+#endif
 
 	if (ui32Status & (AM_HAL_PDM_INT_DERR | AM_HAL_PDM_INT_OVF)) {
 		LOG_ERR("pdm error interrupt (status 0x%08x)", ui32Status);
