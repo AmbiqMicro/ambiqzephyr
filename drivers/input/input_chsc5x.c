@@ -59,6 +59,8 @@ enum {
 #define CHSC5X_OFFSET_XY_COORDINATE 0x05
 #define CHSC5X_OFFSET_TOUCH_EVENT   0x06
 
+#define CHSC5X_EVENT_TYPE_TOUCH 0xFF
+
 static void chsc5x_work_handler(struct k_work *work)
 {
 	struct chsc5x_data *data = CONTAINER_OF(work, struct chsc5x_data, work);
@@ -82,6 +84,10 @@ static void chsc5x_work_handler(struct k_work *work)
 		return;
 	}
 
+	if (read_buffer[CHSC5X_OFFSET_EVENT_TYPE] != CHSC5X_EVENT_TYPE_TOUCH) {
+		return;
+	}
+
 	is_pressed = (read_buffer[CHSC5X_OFFSET_TOUCH_EVENT] & 0x40) == 0U;
 	col = read_buffer[CHSC5X_OFFSET_X_COORDINATE] +
 	      ((read_buffer[CHSC5X_OFFSET_XY_COORDINATE] & 0x0f) << 8);
@@ -102,7 +108,7 @@ static void chsc5x_isr_handler(const struct device *dev, struct gpio_callback *c
 	k_work_submit(&data->work);
 }
 
-static int chsc5x_chip_init(const struct device *dev)
+static int chsc5x_verify_ic(const struct device *dev)
 {
 	const struct chsc5x_config *cfg = dev->config;
 	uint8_t ic_type;
@@ -114,16 +120,11 @@ static int chsc5x_chip_init(const struct device *dev)
 		CHSC5X_BASE_ADDR1,
 	};
 
-	if (!i2c_is_ready_dt(&cfg->i2c)) {
-		LOG_ERR("I2C bus %s not ready", cfg->i2c.bus->name);
-		return -ENODEV;
-	}
-
 	/*
 	 * Let I2C bus settle after reset / display-related rail activity
 	 * (e.g. Apollo5 + CO5300).
 	 */
-	k_msleep(20);
+	k_msleep(100);
 
 	for (int attempt = 0; attempt < 4; attempt++) {
 		ret = i2c_write_read_dt(&cfg->i2c, write_buffer, sizeof(write_buffer), &ic_type, 1);
@@ -237,6 +238,11 @@ static int chsc5x_init(const struct device *dev)
 	struct chsc5x_data *data = dev->data;
 	int ret;
 
+	if (!i2c_is_ready_dt(&config->i2c)) {
+		LOG_ERR("I2C bus %s not ready", config->i2c.bus->name);
+		return -ENODEV;
+	}
+
 	data->dev = dev;
 
 	k_work_init(&data->work, chsc5x_work_handler);
@@ -272,7 +278,11 @@ static int chsc5x_init(const struct device *dev)
 		return ret;
 	}
 
-	return chsc5x_chip_init(dev);
+	if (IS_ENABLED(CONFIG_INPUT_CHSC5X_VERIFY_IC_TYPE)) {
+		return chsc5x_verify_ic(dev);
+	}
+
+	return 0;
 };
 
 #define CHSC5X_DEFINE(index)                                                                       \
