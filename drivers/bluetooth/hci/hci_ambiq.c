@@ -198,7 +198,7 @@ static int spi_send_packet(uint8_t *data, uint16_t len)
 			 */
 			k_sleep(K_MSEC(SPI_BUSY_WAIT_INTERVAL_MS));
 		} else {
-			/* TX succeeded — restart heartbeat countdown so the
+			/* TX succeeded â€” restart heartbeat countdown so the
 			 * ping is only sent after a full interval of silence.
 			 */
 #if (CONFIG_SOC_APOLLO510B)
@@ -574,7 +574,7 @@ static void bt_spi_rx_thread(void *p1, void *p2, void *p3)
 
 #if (CONFIG_SOC_APOLLO510B)
 			k_sem_give(&sem_rx_drained);
-			/* RX succeeded — restart heartbeat countdown. */
+			/* RX succeeded â€” restart heartbeat countdown. */
 			bt_apollo_heartbeat_restart();
 #endif
 		} while (0);
@@ -677,6 +677,7 @@ static int bt_apollo_open(const struct device *dev, bt_hci_recv_t recv)
 #if !(CONFIG_SOC_APOLLO510B)
 		k_thread_abort(&spi_rx_thread_data);
 #endif
+		(void)bt_apollo_controller_deinit();
 		hci->recv = NULL;
 		k_sem_give(&sem_spi_available);
 		return ret;
