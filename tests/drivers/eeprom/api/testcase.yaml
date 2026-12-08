@@ -1,10 +1,10 @@
 common:
-  depends_on: eeprom
   tags:
     - drivers
     - eeprom
 tests:
   drivers.eeprom.api:
+    depends_on: eeprom
     # Tests overwrite EEPROM content, only run on select boards
     platform_allow:
       - native_sim
@@ -16,6 +16,7 @@ tests:
     integration_platforms:
       - qemu_x86
   drivers.eeprom.api.w_at2x_emul:
+    depends_on: eeprom
     # Tests overwrite EEPROM content, only run on select boards
     extra_args:
       - DTC_OVERLAY_FILE=at2x_emul.overlay
@@ -25,7 +26,22 @@ tests:
       - native_sim/native/64
     integration_platforms:
       - native_sim
+  drivers.eeprom.api.ambiq_eeram_click:
+    depends_on: i2c
+    filter: dt_alias_exists("eeprom-0")
+    platform_allow:
+      - apollo330mP_evb
+      - apollo510_evb
+      - apollo510b_evb
+      - apollo510dL_evb
+    integration_platforms:
+      - apollo510_evb
+    extra_args: SHIELD="ambiq_mikrobus_i2c;mikroe_eeram_33v_click"
+    harness: ztest
+    harness_config:
+      fixture: eeram_click
   drivers.eeprom.api.build:
+    depends_on: eeprom
     # Build-only test for boards with EEPROMs
     build_only: true
     platform_exclude:
