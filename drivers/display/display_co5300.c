@@ -44,6 +44,8 @@ struct co5300_data {
 	enum display_pixel_format pixel_format;
 	enum display_orientation orientation;
 	bool deep_sleep_locked;
+	/* True after blanking_on released the panel / DSI retain until restore. */
+	bool blanked;
 };
 
 static void co5300_lock_deep_sleep(struct co5300_data *data)
@@ -195,6 +197,10 @@ static int co5300_blanking_on(const struct device *dev)
 {
 	struct co5300_data *data = dev->data;
 
+	if (data->blanked) {
+		return 0;
+	}
+
 	co5300_dcs_write(dev, MIPI_DCS_SET_DISPLAY_OFF, NULL, 0);
 
 #if (DT_HAS_COMPAT_ON_BUS_STATUS_OKAY(chipone_co5300, mipi_dsi))
@@ -202,33 +208,30 @@ static int co5300_blanking_on(const struct device *dev)
 	 * Drop the retained MIPI-DSI runtime get from init so the host can
 	 * deep-sleep (VDD18 off). Pair with blanking_off's get + panel re-init.
 	 */
-	if (data->deep_sleep_locked) {
-		const struct co5300_config *cfg = dev->config;
+	const struct co5300_config *cfg = dev->config;
 
-		(void)pm_device_runtime_put(cfg->mipi_dsi);
-	}
+	(void)pm_device_runtime_put(cfg->mipi_dsi);
 #endif
 	co5300_unlock_deep_sleep(data);
+	data->blanked = true;
 	return 0;
 }
 
 static int co5300_blanking_off(const struct device *dev)
 {
 	struct co5300_data *data = dev->data;
-	/*
-	 * blanking_on clears this lock so suspend-to-ram may cut DISP/DSI.
-	 * Restore the host and panel before turning the display back on.
-	 */
-	const bool need_restore = !data->deep_sleep_locked;
 	int ret;
 
-	co5300_lock_deep_sleep(data);
-
-	if (!need_restore) {
+	if (!data->blanked) {
 		co5300_dcs_write(dev, MIPI_DCS_SET_DISPLAY_ON, NULL, 0);
 		return 0;
 	}
 
+	/*
+	 * blanking_on may have released DSI and unlocked suspend-to-ram, so
+	 * DISP/VDD18 can be gone. Leave blanked set until restore succeeds so a
+	 * failed unblank can be retried instead of skipping re-init.
+	 */
 #if (DT_HAS_COMPAT_ON_BUS_STATUS_OKAY(chipone_co5300, mipi_dsi))
 	const struct co5300_config *cfg = dev->config;
 
@@ -257,6 +260,8 @@ static int co5300_blanking_off(const struct device *dev)
 		return ret;
 	}
 
+	data->blanked = false;
+	co5300_lock_deep_sleep(data);
 	return 0;
 }
 
