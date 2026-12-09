@@ -196,6 +196,18 @@ static int co5300_blanking_on(const struct device *dev)
 	struct co5300_data *data = dev->data;
 
 	co5300_dcs_write(dev, MIPI_DCS_SET_DISPLAY_OFF, NULL, 0);
+
+#if (DT_HAS_COMPAT_ON_BUS_STATUS_OKAY(chipone_co5300, mipi_dsi))
+	/*
+	 * Drop the retained MIPI-DSI runtime get from init so the host can
+	 * deep-sleep (VDD18 off). Pair with blanking_off's get + panel re-init.
+	 */
+	if (data->deep_sleep_locked) {
+		const struct co5300_config *cfg = dev->config;
+
+		(void)pm_device_runtime_put(cfg->mipi_dsi);
+	}
+#endif
 	co5300_unlock_deep_sleep(data);
 	return 0;
 }
@@ -203,9 +215,48 @@ static int co5300_blanking_on(const struct device *dev)
 static int co5300_blanking_off(const struct device *dev)
 {
 	struct co5300_data *data = dev->data;
+	/*
+	 * blanking_on clears this lock so suspend-to-ram may cut DISP/DSI.
+	 * Restore the host and panel before turning the display back on.
+	 */
+	const bool need_restore = !data->deep_sleep_locked;
+	int ret;
 
 	co5300_lock_deep_sleep(data);
-	co5300_dcs_write(dev, MIPI_DCS_SET_DISPLAY_ON, NULL, 0);
+
+	if (!need_restore) {
+		co5300_dcs_write(dev, MIPI_DCS_SET_DISPLAY_ON, NULL, 0);
+		return 0;
+	}
+
+#if (DT_HAS_COMPAT_ON_BUS_STATUS_OKAY(chipone_co5300, mipi_dsi))
+	const struct co5300_config *cfg = dev->config;
+
+	/* Resume DSI/DC and re-apply NemaDC config from attach(). */
+	ret = pm_device_runtime_get(cfg->mipi_dsi);
+	if (ret < 0) {
+		LOG_ERR("MIPI-DSI runtime get failed! (%d)", ret);
+		return ret;
+	}
+#endif
+
+	ret = co5300_hw_reset(dev);
+	if (ret) {
+#if (DT_HAS_COMPAT_ON_BUS_STATUS_OKAY(chipone_co5300, mipi_dsi))
+		(void)pm_device_runtime_put(cfg->mipi_dsi);
+#endif
+		return ret;
+	}
+
+	ret = co5300_configure(dev);
+	if (ret) {
+		LOG_ERR("Panel re-init after blanking failed! (%d)", ret);
+#if (DT_HAS_COMPAT_ON_BUS_STATUS_OKAY(chipone_co5300, mipi_dsi))
+		(void)pm_device_runtime_put(cfg->mipi_dsi);
+#endif
+		return ret;
+	}
+
 	return 0;
 }
 
@@ -433,10 +484,10 @@ static int co5300_init(const struct device *dev)
 	}
 
 	/*
-	 * Retain the MIPI-DSI runtime reference taken above. A matching put()
-	 * would deep-sleep the host and cut VDD18, wiping panel programming.
-	 * Also block suspend-to-ram so idle deep sleep cannot drop DISP power
-	 * before the app calls display_blanking_off().
+	 * Retain the MIPI-DSI runtime reference taken above so idle runtime PM
+	 * cannot deep-sleep the host (VDD18 off) while the panel is programmed.
+	 * blanking_on releases that reference; blanking_off gets it back and
+	 * re-inits the panel. Also block suspend-to-ram while visible.
 	 */
 	co5300_lock_deep_sleep(dev->data);
 	return 0;

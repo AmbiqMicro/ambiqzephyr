@@ -294,21 +294,30 @@ static int mipi_dsi_ambiq_pm_action(const struct device *dev, enum pm_device_act
 	switch (action) {
 	case PM_DEVICE_ACTION_SUSPEND:
 		/*
-		 * Must not return success without actually suspending: PM would
-		 * mark the device SUSPENDED while DISP/DSI stay powered, and the
-		 * next get()/RESUME then fails with AM_HAL_STATUS_IN_USE.
-		 *
-		 * Refusing suspend keeps the host powered. DEEPSLEEP also cuts the
-		 * external VDD18 rail and needs a full panel re-init on resume.
+		 * Only suspend when the panel driver has released its retained
+		 * runtime reference (blanking_on). DEEPSLEEP cuts VDD18, so the
+		 * panel must be fully re-initialized after the matching resume.
 		 */
-		LOG_DBG("Rejecting MIPI-DSI runtime suspend (retain display power)");
-		return -ENOTSUP;
+		LOG_DBG("Suspending MIPI-DSI device");
+		ret = am_hal_dsi_power_control(AM_HAL_SYSCTRL_DEEPSLEEP, true);
+		if (ret != AM_HAL_STATUS_SUCCESS) {
+			LOG_ERR("Failed to power down DSI : %d", ret);
+			return -EIO;
+		}
+#ifndef CONFIG_SOC_APOLLO510L
+		ret = nemadc_power_control(AM_HAL_SYSCTRL_DEEPSLEEP, true);
+		if (ret != AM_HAL_STATUS_SUCCESS) {
+			LOG_ERR("Failed to power down DC : %d", ret);
+			return -EIO;
+		}
+#endif
+		break;
 
 	case PM_DEVICE_ACTION_RESUME:
 		LOG_DBG("Resuming MIPI-DSI device");
 #ifndef CONFIG_SOC_APOLLO510L
 		ret = nemadc_power_control(AM_HAL_SYSCTRL_WAKE, true);
-		/* Already powered is fine (e.g. suspend was refused earlier). */
+		/* Already powered is fine (e.g. wake after a partial suspend). */
 		if (ret != AM_HAL_STATUS_SUCCESS && ret != AM_HAL_STATUS_IN_USE) {
 			LOG_ERR("Failed to power on DC : %d", ret);
 			return -EIO;
