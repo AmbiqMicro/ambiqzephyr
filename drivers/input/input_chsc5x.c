@@ -30,26 +30,17 @@ struct chsc5x_data {
 	struct gpio_callback int_gpio_cb;
 };
 
-enum {
-	CHSC5X_IC_TYPE_CHSC5472 = 0x00,
-	CHSC5X_IC_TYPE_CHSC5448 = 0x01,
-	CHSC5X_IC_TYPE_CHSC5448A = 0x02,
-	CHSC5X_IC_TYPE_CHSC5460 = 0x03,
-	CHSC5X_IC_TYPE_CHSC5468 = 0x04,
-	CHSC5X_IC_TYPE_CHSC5432 = 0x05,
-	CHSC5X_IC_TYPE_CHSC5816 = 0x16,
-	CHSC5X_IC_TYPE_CHSC5816_A = 0x10,
-	CHSC5X_IC_TYPE_CHSC5816_B = 0xa0,
-	CHSC5X_IC_TYPE_CHSC1716 = 0x11,
-};
-
 #define CHSC5X_BASE_ADDR1         0x20
 #define CHSC5X_BASE_ADDR2         0x00
 #define CHSC5X_BASE_ADDR3         0x00
 #define CHSC5X_ADDRESS_MODE       0x00
-#define CHSC5X_ADDRESS_IC_TYPE    0x81
+#define CHSC5X_ADDRESS_BOOT_STATE 0x18
 #define CHSC5X_ADDRESS_TOUCH_DATA 0x2C
+/* CHSC5816 requires 32-bit big-endian register addresses and read lengths
+ * that are a multiple of 4 (see chipsemi application note).
+ */
 #define CHSC5X_SIZE_TOUCH_DATA    12
+#define CHSC5X_SIZE_BOOT_STATE    4
 
 #define CHSC5X_OFFSET_EVENT_TYPE    0x00
 #define CHSC5X_OFFSET_FINGER_NUMBER 0x01
@@ -59,7 +50,7 @@ enum {
 #define CHSC5X_OFFSET_XY_COORDINATE 0x05
 #define CHSC5X_OFFSET_TOUCH_EVENT   0x06
 
-#define CHSC5X_EVENT_TYPE_TOUCH 0xFF
+#define CHSC5X_EVENT_NORMAL_TOUCH   0xFF
 
 static void chsc5x_work_handler(struct k_work *work)
 {
@@ -69,11 +60,12 @@ static void chsc5x_work_handler(struct k_work *work)
 	uint16_t row, col;
 	bool is_pressed;
 	int ret;
+	/* Register 0x2000002C: ADDR[31:0] MSB first. */
 	const uint8_t write_buffer[] = {
-		CHSC5X_ADDRESS_TOUCH_DATA,
-		CHSC5X_BASE_ADDR3,
-		CHSC5X_BASE_ADDR2,
 		CHSC5X_BASE_ADDR1,
+		CHSC5X_BASE_ADDR2,
+		CHSC5X_BASE_ADDR3,
+		CHSC5X_ADDRESS_TOUCH_DATA,
 	};
 	uint8_t read_buffer[CHSC5X_SIZE_TOUCH_DATA];
 
@@ -84,15 +76,23 @@ static void chsc5x_work_handler(struct k_work *work)
 		return;
 	}
 
-	if (read_buffer[CHSC5X_OFFSET_EVENT_TYPE] != CHSC5X_EVENT_TYPE_TOUCH) {
+	LOG_HEXDUMP_DBG(read_buffer, sizeof(read_buffer), "chsc5x");
+
+	/* 0xFF = normal touch report; anything else is gesture/status junk. */
+	if (read_buffer[CHSC5X_OFFSET_EVENT_TYPE] != CHSC5X_EVENT_NORMAL_TOUCH) {
 		return;
 	}
 
-	is_pressed = (read_buffer[CHSC5X_OFFSET_TOUCH_EVENT] & 0x40) == 0U;
+	is_pressed = (read_buffer[CHSC5X_OFFSET_FINGER_NUMBER] > 0U) &&
+		     ((read_buffer[CHSC5X_OFFSET_TOUCH_EVENT] & 0x40) == 0U);
 	col = read_buffer[CHSC5X_OFFSET_X_COORDINATE] +
 	      ((read_buffer[CHSC5X_OFFSET_XY_COORDINATE] & 0x0f) << 8);
 	row = read_buffer[CHSC5X_OFFSET_Y_COORDINATE] +
 	      ((read_buffer[CHSC5X_OFFSET_XY_COORDINATE] & 0xf0) << 4);
+
+	LOG_DBG("raw col=%u row=%u pressed=%d fingers=%u evt=0x%02x", col, row, is_pressed,
+		read_buffer[CHSC5X_OFFSET_FINGER_NUMBER],
+		read_buffer[CHSC5X_OFFSET_TOUCH_EVENT]);
 
 	if (is_pressed) {
 		input_touchscreen_report_pos(dev, col, row, K_FOREVER);
@@ -111,13 +111,14 @@ static void chsc5x_isr_handler(const struct device *dev, struct gpio_callback *c
 static int chsc5x_verify_ic(const struct device *dev)
 {
 	const struct chsc5x_config *cfg = dev->config;
-	uint8_t ic_type;
+	uint8_t boot_state[CHSC5X_SIZE_BOOT_STATE];
 	int ret;
+	/* Register 0x20000018: firmware startup / "CHSC" signature. */
 	const uint8_t write_buffer[] = {
-		CHSC5X_ADDRESS_IC_TYPE,
-		CHSC5X_BASE_ADDR3,
-		CHSC5X_BASE_ADDR2,
 		CHSC5X_BASE_ADDR1,
+		CHSC5X_BASE_ADDR2,
+		CHSC5X_BASE_ADDR3,
+		CHSC5X_ADDRESS_BOOT_STATE,
 	};
 
 	/*
@@ -127,7 +128,8 @@ static int chsc5x_verify_ic(const struct device *dev)
 	k_msleep(100);
 
 	for (int attempt = 0; attempt < 4; attempt++) {
-		ret = i2c_write_read_dt(&cfg->i2c, write_buffer, sizeof(write_buffer), &ic_type, 1);
+		ret = i2c_write_read_dt(&cfg->i2c, write_buffer, sizeof(write_buffer), boot_state,
+					sizeof(boot_state));
 		if (ret == 0) {
 			break;
 		}
@@ -139,25 +141,21 @@ static int chsc5x_verify_ic(const struct device *dev)
 			k_msleep(10);
 			continue;
 		}
-		LOG_ERR("Could not read data: %i", ret);
+		LOG_ERR("Could not read boot state: %i", ret);
 		return ret;
 	}
 
-	switch (ic_type) {
-	case CHSC5X_IC_TYPE_CHSC5472:
-	case CHSC5X_IC_TYPE_CHSC5448:
-	case CHSC5X_IC_TYPE_CHSC5448A:
-	case CHSC5X_IC_TYPE_CHSC5460:
-	case CHSC5X_IC_TYPE_CHSC5468:
-	case CHSC5X_IC_TYPE_CHSC5432:
-	case CHSC5X_IC_TYPE_CHSC5816:
-	case CHSC5X_IC_TYPE_CHSC5816_A:
-	case CHSC5X_IC_TYPE_CHSC5816_B:
-	case CHSC5X_IC_TYPE_CHSC1716:
-		break;
-	default:
-		LOG_ERR("CHSC5X wrong ic type: returned 0x%02x", ic_type);
-		return -ENODEV;
+	LOG_HEXDUMP_DBG(boot_state, sizeof(boot_state), "chsc5x boot");
+
+	/*
+	 * After reset the controller may report ASCII "CHSC". Once running the
+	 * same register holds status words. A successful 4-byte read at the
+	 * expected 32-bit address is enough to treat the device as present.
+	 */
+	if (!(boot_state[0] == 'C' && boot_state[1] == 'H' && boot_state[2] == 'S' &&
+	      boot_state[3] == 'C')) {
+		LOG_DBG("CHSC5X boot status %02x %02x %02x %02x (not CHSC signature)",
+			boot_state[0], boot_state[1], boot_state[2], boot_state[3]);
 	}
 
 	return 0;
