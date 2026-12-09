@@ -288,38 +288,43 @@ static int mipi_dsi_ambiq_init(const struct device *dev)
 #ifdef CONFIG_PM_DEVICE
 static int mipi_dsi_ambiq_pm_action(const struct device *dev, enum pm_device_action action)
 {
+	struct mipi_dsi_ambiq_data *data = dev->data;
 	int ret;
 
 	switch (action) {
 	case PM_DEVICE_ACTION_SUSPEND:
-		LOG_DBG("Suspending MIPI-DSI device");
-		ret = am_hal_dsi_power_control(AM_HAL_SYSCTRL_DEEPSLEEP, true);
-		if (ret != AM_HAL_STATUS_SUCCESS) {
-			LOG_ERR("Failed to power down DSI : %d", ret);
-			return -EIO;
-		}
-#ifndef CONFIG_SOC_APOLLO510L
-		ret = nemadc_power_control(AM_HAL_SYSCTRL_DEEPSLEEP, true);
-		if (ret != AM_HAL_STATUS_SUCCESS) {
-			LOG_ERR("Failed to power down DC : %d", ret);
-			return -EIO;
-		}
-#endif
-		break;
+		/*
+		 * Must not return success without actually suspending: PM would
+		 * mark the device SUSPENDED while DISP/DSI stay powered, and the
+		 * next get()/RESUME then fails with AM_HAL_STATUS_IN_USE.
+		 *
+		 * Refusing suspend keeps the host powered. DEEPSLEEP also cuts the
+		 * external VDD18 rail and needs a full panel re-init on resume.
+		 */
+		LOG_DBG("Rejecting MIPI-DSI runtime suspend (retain display power)");
+		return -ENOTSUP;
 
 	case PM_DEVICE_ACTION_RESUME:
 		LOG_DBG("Resuming MIPI-DSI device");
 #ifndef CONFIG_SOC_APOLLO510L
 		ret = nemadc_power_control(AM_HAL_SYSCTRL_WAKE, true);
-		if (ret != AM_HAL_STATUS_SUCCESS) {
+		/* Already powered is fine (e.g. suspend was refused earlier). */
+		if (ret != AM_HAL_STATUS_SUCCESS && ret != AM_HAL_STATUS_IN_USE) {
 			LOG_ERR("Failed to power on DC : %d", ret);
 			return -EIO;
 		}
 #endif
 		ret = am_hal_dsi_power_control(AM_HAL_SYSCTRL_WAKE, true);
-		if (ret != AM_HAL_STATUS_SUCCESS) {
+		if (ret != AM_HAL_STATUS_SUCCESS && ret != AM_HAL_STATUS_IN_USE) {
 			LOG_ERR("Failed to power on DSI : %d", ret);
 			return -EIO;
+		}
+		/*
+		 * DEEPSLEEP drops NemaDC register state unless a backup was kept.
+		 * Re-apply the attach()-time configuration after a real wake.
+		 */
+		if (data->dc_config.ui16ResX != 0U) {
+			nemadc_configure(&data->dc_config);
 		}
 		break;
 

@@ -14,6 +14,9 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/pm/device.h>
 #include <zephyr/pm/device_runtime.h>
+#ifdef CONFIG_PM
+#include <zephyr/pm/policy.h>
+#endif
 
 LOG_MODULE_REGISTER(co5300, CONFIG_DISPLAY_LOG_LEVEL);
 
@@ -40,7 +43,38 @@ struct co5300_data {
 	uint16_t height;
 	enum display_pixel_format pixel_format;
 	enum display_orientation orientation;
+	bool deep_sleep_locked;
 };
+
+static void co5300_lock_deep_sleep(struct co5300_data *data)
+{
+#ifdef CONFIG_PM
+	if (data->deep_sleep_locked) {
+		return;
+	}
+	/*
+	 * Apollo5 suspend-to-ram powers down DISP/DSI. Keep the core out of
+	 * that state while the panel is supposed to stay visible.
+	 */
+	pm_policy_state_lock_get(PM_STATE_SUSPEND_TO_RAM, PM_ALL_SUBSTATES);
+	data->deep_sleep_locked = true;
+#else
+	ARG_UNUSED(data);
+#endif
+}
+
+static void co5300_unlock_deep_sleep(struct co5300_data *data)
+{
+#ifdef CONFIG_PM
+	if (!data->deep_sleep_locked) {
+		return;
+	}
+	pm_policy_state_lock_put(PM_STATE_SUSPEND_TO_RAM, PM_ALL_SUBSTATES);
+	data->deep_sleep_locked = false;
+#else
+	ARG_UNUSED(data);
+#endif
+}
 
 static inline int co5300_dcs_write(const struct device *dev, uint8_t cmd, const void *buf,
 				   size_t len)
@@ -119,14 +153,58 @@ static inline int co5300_generic_write(const struct device *dev, const void *buf
 	return ret;
 }
 
+static int co5300_configure(const struct device *dev);
+
+static int co5300_hw_reset(const struct device *dev)
+{
+	const struct co5300_config *cfg = dev->config;
+	int ret;
+
+	if (cfg->reset.port == NULL) {
+		return 0;
+	}
+
+	if (!gpio_is_ready_dt(&cfg->reset)) {
+		LOG_ERR("Reset GPIO device is not ready!");
+		return -ENODEV;
+	}
+
+	ret = gpio_pin_configure_dt(&cfg->reset, GPIO_OUTPUT_HIGH);
+	if (ret < 0) {
+		LOG_ERR("Could not pull reset high! (%d)", ret);
+		return ret;
+	}
+	k_msleep(5);
+	ret = gpio_pin_set_dt(&cfg->reset, 0);
+	if (ret < 0) {
+		LOG_ERR("Could not pull reset low! (%d)", ret);
+		return ret;
+	}
+	k_msleep(20);
+	ret = gpio_pin_set_dt(&cfg->reset, 1);
+	if (ret < 0) {
+		LOG_ERR("Could not toggle reset pin from low to high! (%d)", ret);
+		return ret;
+	}
+	k_msleep(150);
+
+	return 0;
+}
+
 static int co5300_blanking_on(const struct device *dev)
 {
+	struct co5300_data *data = dev->data;
+
 	co5300_dcs_write(dev, MIPI_DCS_SET_DISPLAY_OFF, NULL, 0);
+	co5300_unlock_deep_sleep(data);
 	return 0;
 }
 
 static int co5300_blanking_off(const struct device *dev)
 {
+	struct co5300_data *data = dev->data;
+
+	co5300_lock_deep_sleep(data);
 	co5300_dcs_write(dev, MIPI_DCS_SET_DISPLAY_ON, NULL, 0);
 	return 0;
 }
@@ -332,29 +410,9 @@ static int co5300_init(const struct device *dev)
 	int ret;
 
 	LOG_DBG("%s", __func__);
-	if (cfg->reset.port != NULL) {
-		if (!gpio_is_ready_dt(&cfg->reset)) {
-			LOG_ERR("Reset GPIO device is not ready!");
-			return -ENODEV;
-		}
-		ret = gpio_pin_configure_dt(&cfg->reset, GPIO_OUTPUT_HIGH);
-		if (ret < 0) {
-			LOG_ERR("Could not pull reset high! (%d)", ret);
-			return ret;
-		}
-		k_msleep(5);
-		ret = gpio_pin_set_dt(&cfg->reset, 0);
-		if (ret < 0) {
-			LOG_ERR("Could not pull reset low! (%d)", ret);
-			return ret;
-		}
-		k_msleep(20);
-		ret = gpio_pin_set_dt(&cfg->reset, 1);
-		if (ret < 0) {
-			LOG_ERR("Could not toggle reset pin from low to high! (%d)", ret);
-			return ret;
-		}
-		k_msleep(150);
+	ret = co5300_hw_reset(dev);
+	if (ret) {
+		return ret;
 	}
 #if (DT_HAS_COMPAT_ON_BUS_STATUS_OKAY(chipone_co5300, mipi_dsi))
 	(void)pm_device_runtime_get(cfg->mipi_dsi);
@@ -368,12 +426,19 @@ static int co5300_init(const struct device *dev)
 	ret = co5300_configure(dev);
 	if (ret) {
 		LOG_ERR("DSI init sequence failed! (%d)", ret);
+#if (DT_HAS_COMPAT_ON_BUS_STATUS_OKAY(chipone_co5300, mipi_dsi))
+		(void)pm_device_runtime_put(cfg->mipi_dsi);
+#endif
 		return ret;
 	}
 
-#if (DT_HAS_COMPAT_ON_BUS_STATUS_OKAY(chipone_co5300, mipi_dsi))
-	(void)pm_device_runtime_put(cfg->mipi_dsi);
-#endif
+	/*
+	 * Retain the MIPI-DSI runtime reference taken above. A matching put()
+	 * would deep-sleep the host and cut VDD18, wiping panel programming.
+	 * Also block suspend-to-ram so idle deep sleep cannot drop DISP power
+	 * before the app calls display_blanking_off().
+	 */
+	co5300_lock_deep_sleep(dev->data);
 	return 0;
 }
 

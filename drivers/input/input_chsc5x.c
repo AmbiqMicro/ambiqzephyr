@@ -28,12 +28,12 @@ struct chsc5x_data {
 	const struct device *dev;
 	struct k_work work;
 	struct gpio_callback int_gpio_cb;
+	bool pressed;
 };
 
 #define CHSC5X_BASE_ADDR1         0x20
 #define CHSC5X_BASE_ADDR2         0x00
 #define CHSC5X_BASE_ADDR3         0x00
-#define CHSC5X_ADDRESS_MODE       0x00
 #define CHSC5X_ADDRESS_BOOT_STATE 0x18
 #define CHSC5X_ADDRESS_TOUCH_DATA 0x2C
 /* CHSC5816 requires 32-bit big-endian register addresses and read lengths
@@ -78,13 +78,17 @@ static void chsc5x_work_handler(struct k_work *work)
 
 	LOG_HEXDUMP_DBG(read_buffer, sizeof(read_buffer), "chsc5x");
 
-	/* 0xFF = normal touch report; anything else is gesture/status junk. */
+	/* 0xFF = normal touch; 0xFE gesture; 0xFD ESD keepalive (app note). */
 	if (read_buffer[CHSC5X_OFFSET_EVENT_TYPE] != CHSC5X_EVENT_NORMAL_TOUCH) {
 		return;
 	}
 
+	/*
+	 * Point event nibble (app note): 0=press, 8=contact, 4=release.
+	 * Prefer this over bit6 — release is encoded as 0x4 in the low nibble.
+	 */
 	is_pressed = (read_buffer[CHSC5X_OFFSET_FINGER_NUMBER] > 0U) &&
-		     ((read_buffer[CHSC5X_OFFSET_TOUCH_EVENT] & 0x40) == 0U);
+		     ((read_buffer[CHSC5X_OFFSET_TOUCH_EVENT] & 0x0f) != 0x04U);
 	col = read_buffer[CHSC5X_OFFSET_X_COORDINATE] +
 	      ((read_buffer[CHSC5X_OFFSET_XY_COORDINATE] & 0x0f) << 8);
 	row = read_buffer[CHSC5X_OFFSET_Y_COORDINATE] +
@@ -96,9 +100,12 @@ static void chsc5x_work_handler(struct k_work *work)
 
 	if (is_pressed) {
 		input_touchscreen_report_pos(dev, col, row, K_FOREVER);
+		input_report_key(dev, INPUT_BTN_TOUCH, true, true, K_FOREVER);
+		data->pressed = true;
+	} else if (data->pressed) {
+		input_report_key(dev, INPUT_BTN_TOUCH, false, true, K_FOREVER);
+		data->pressed = false;
 	}
-
-	input_report_key(dev, INPUT_BTN_TOUCH, is_pressed, true, K_FOREVER);
 }
 
 static void chsc5x_isr_handler(const struct device *dev, struct gpio_callback *cb, uint32_t mask)
@@ -207,20 +214,16 @@ static int chsc5x_pm_action(const struct device *dev, enum pm_device_action acti
 		ret = chsc5x_reset(dev);
 		break;
 
-	case PM_DEVICE_ACTION_SUSPEND: {
-		const uint8_t write_buffer[] = {
-			CHSC5X_BASE_ADDR1,
-			CHSC5X_BASE_ADDR2,
-			CHSC5X_BASE_ADDR3,
-			CHSC5X_ADDRESS_MODE,
-			/* Fixed sequence with checksum */
-			0xF7, 0x16, 0x05, 0x00, 0x01, 0x00, 0x00, 0x00,
-			0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0xE9,
-		};
-
-		ret = i2c_write_dt(&config->i2c, write_buffer, sizeof(write_buffer));
+	case PM_DEVICE_ACTION_SUSPEND:
+		/*
+		 * Do not send the chip sleep command here. With
+		 * CONFIG_PM_DEVICE_RUNTIME_DEFAULT_ENABLE, runtime autosuspend
+		 * runs immediately after init and would kill INT generation
+		 * before any client can pm_device_runtime_get().
+		 */
+		ARG_UNUSED(config);
+		ret = 0;
 		break;
-	}
 
 	default:
 		ret = -ENOTSUP;
@@ -284,7 +287,7 @@ static int chsc5x_init(const struct device *dev)
 };
 
 #define CHSC5X_DEFINE(index)                                                                       \
-	PM_DEVICE_DT_INST_DEFINE(inst, chsc5x_pm_action);                                          \
+	PM_DEVICE_DT_INST_DEFINE(index, chsc5x_pm_action);                                         \
 	static const struct chsc5x_config chsc5x_config_##index = {                                \
 		.common = INPUT_TOUCH_DT_INST_COMMON_CONFIG_INIT(index),                           \
 		.i2c = I2C_DT_SPEC_INST_GET(index),                                                \
@@ -292,7 +295,7 @@ static int chsc5x_init(const struct device *dev)
 		.reset_gpio = GPIO_DT_SPEC_INST_GET_OR(index, reset_gpios, {0}),                   \
 	};                                                                                         \
 	static struct chsc5x_data chsc5x_data_##index;                                             \
-	DEVICE_DT_INST_DEFINE(index, chsc5x_init, PM_DEVICE_DT_INST_GET(inst),                     \
+	DEVICE_DT_INST_DEFINE(index, chsc5x_init, PM_DEVICE_DT_INST_GET(index),                    \
 			      &chsc5x_data_##index, &chsc5x_config_##index, POST_KERNEL,           \
 			      CONFIG_INPUT_INIT_PRIORITY, NULL);
 
