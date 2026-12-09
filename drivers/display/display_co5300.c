@@ -462,7 +462,6 @@ static int co5300_configure(const struct device *dev)
 
 static int co5300_init(const struct device *dev)
 {
-	const struct co5300_config *cfg = dev->config;
 	int ret;
 
 	LOG_DBG("%s", __func__);
@@ -471,6 +470,8 @@ static int co5300_init(const struct device *dev)
 		return ret;
 	}
 #if (DT_HAS_COMPAT_ON_BUS_STATUS_OKAY(chipone_co5300, mipi_dsi))
+	const struct co5300_config *cfg = dev->config;
+
 	(void)pm_device_runtime_get(cfg->mipi_dsi);
 	/* attach to MIPI-DSI host */
 	ret = mipi_dsi_attach(cfg->mipi_dsi, cfg->channel, &cfg->device);
