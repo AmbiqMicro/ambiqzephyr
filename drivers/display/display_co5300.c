@@ -201,7 +201,11 @@ static int co5300_blanking_on(const struct device *dev)
 		return 0;
 	}
 
-	co5300_dcs_write(dev, MIPI_DCS_SET_DISPLAY_OFF, NULL, 0);
+	int ret = co5300_dcs_write(dev, MIPI_DCS_SET_DISPLAY_OFF, NULL, 0);
+
+	if (ret < 0) {
+		return ret;
+	}
 
 #if (DT_HAS_COMPAT_ON_BUS_STATUS_OKAY(chipone_co5300, mipi_dsi))
 	/*
@@ -223,8 +227,8 @@ static int co5300_blanking_off(const struct device *dev)
 	int ret;
 
 	if (!data->blanked) {
-		co5300_dcs_write(dev, MIPI_DCS_SET_DISPLAY_ON, NULL, 0);
-		return 0;
+		ret = co5300_dcs_write(dev, MIPI_DCS_SET_DISPLAY_ON, NULL, 0);
+		return MIN(ret, 0);
 	}
 
 	/*
@@ -232,6 +236,7 @@ static int co5300_blanking_off(const struct device *dev)
 	 * DISP/VDD18 can be gone. Leave blanked set until restore succeeds so a
 	 * failed unblank can be retried instead of skipping re-init.
 	 */
+	co5300_lock_deep_sleep(data);
 #if (DT_HAS_COMPAT_ON_BUS_STATUS_OKAY(chipone_co5300, mipi_dsi))
 	const struct co5300_config *cfg = dev->config;
 
@@ -239,6 +244,7 @@ static int co5300_blanking_off(const struct device *dev)
 	ret = pm_device_runtime_get(cfg->mipi_dsi);
 	if (ret < 0) {
 		LOG_ERR("MIPI-DSI runtime get failed! (%d)", ret);
+		co5300_unlock_deep_sleep(data);
 		return ret;
 	}
 #endif
@@ -248,6 +254,7 @@ static int co5300_blanking_off(const struct device *dev)
 #if (DT_HAS_COMPAT_ON_BUS_STATUS_OKAY(chipone_co5300, mipi_dsi))
 		(void)pm_device_runtime_put(cfg->mipi_dsi);
 #endif
+		co5300_unlock_deep_sleep(data);
 		return ret;
 	}
 
@@ -257,11 +264,11 @@ static int co5300_blanking_off(const struct device *dev)
 #if (DT_HAS_COMPAT_ON_BUS_STATUS_OKAY(chipone_co5300, mipi_dsi))
 		(void)pm_device_runtime_put(cfg->mipi_dsi);
 #endif
+		co5300_unlock_deep_sleep(data);
 		return ret;
 	}
 
 	data->blanked = false;
-	co5300_lock_deep_sleep(data);
 	return 0;
 }
 
@@ -358,6 +365,9 @@ static int co5300_configure(const struct device *dev)
 	cmd[0] = MIPI_DCS_SET_DISPLAY_BRIGHTNESS;
 	cmd[1] = 0xff;
 	ret = co5300_generic_write(dev, cmd, 2);
+	if (ret < 0) {
+		return ret;
+	}
 
 #if DT_HAS_COMPAT_ON_BUS_STATUS_OKAY(chipone_co5300, spi)
 
@@ -372,12 +382,18 @@ static int co5300_configure(const struct device *dev)
 #endif
 #endif
 	ret = co5300_generic_write(dev, cmd, 2);
+	if (ret < 0) {
+		return ret;
+	}
 
 	const int MIPI_set_wr_display_ctrl = 0x53;
 
 	cmd[0] = MIPI_set_wr_display_ctrl;
 	cmd[1] = 0x20;
 	ret = co5300_generic_write(dev, cmd, 2);
+	if (ret < 0) {
+		return ret;
+	}
 #endif
 
 #if DT_INST_NODE_HAS_PROP(0, pixel_format)
@@ -388,6 +404,9 @@ static int co5300_configure(const struct device *dev)
 #endif
 #endif
 	ret = co5300_dcs_write(dev, MIPI_DCS_SET_PIXEL_FORMAT, cmd, 1);
+	if (ret < 0) {
+		return ret;
+	}
 
 	const int MIPI_set_hsifopctr = 0x0A;
 
@@ -396,48 +415,87 @@ static int co5300_configure(const struct device *dev)
 	cmd[0] = MIPI_set_cmd_page;
 	cmd[1] = 0x01;
 	ret = co5300_generic_write(dev, cmd, 2);
+	if (ret < 0) {
+		return ret;
+	}
 
 	cmd[0] = MIPI_set_hsifopctr;
 	cmd[1] = 0xF8;
 	ret = co5300_generic_write(dev, cmd, 2);
+	if (ret < 0) {
+		return ret;
+	}
 
 	cmd[0] = MIPI_set_cmd_page;
 	cmd[1] = 0x00;
 	ret = co5300_generic_write(dev, cmd, 2);
+	if (ret < 0) {
+		return ret;
+	}
 
 	cmd[0] = 0x00;
 	ret = co5300_dcs_write(dev, MIPI_DCS_SET_ADDRESS_MODE, cmd, 1);
+	if (ret < 0) {
+		return ret;
+	}
 
 	cmd[0] = MIPI_set_cmd_page;
 	cmd[1] = 0x20;
 	ret = co5300_generic_write(dev, cmd, 2);
+	if (ret < 0) {
+		return ret;
+	}
 
 	cmd[0] = 0xF4;
 	cmd[1] = 0x5A;
 	ret = co5300_generic_write(dev, cmd, 2);
+	if (ret < 0) {
+		return ret;
+	}
 
 	cmd[0] = 0xF5;
 	cmd[1] = 0x59;
 	ret = co5300_generic_write(dev, cmd, 2);
+	if (ret < 0) {
+		return ret;
+	}
 
 	cmd[0] = MIPI_set_cmd_page;
 	cmd[1] = 0x80;
 	ret = co5300_generic_write(dev, cmd, 2);
+	if (ret < 0) {
+		return ret;
+	}
 
 	cmd[0] = 0x00;
 	cmd[1] = 0xF8;
 	ret = co5300_generic_write(dev, cmd, 2);
+	if (ret < 0) {
+		return ret;
+	}
 
 	cmd[0] = MIPI_set_cmd_page;
 	cmd[1] = 0x00;
 	ret = co5300_generic_write(dev, cmd, 2);
+	if (ret < 0) {
+		return ret;
+	}
 
 	ret = co5300_dcs_write(dev, MIPI_DCS_EXIT_SLEEP_MODE, cmd, 0);
+	if (ret < 0) {
+		return ret;
+	}
 
 	ret = co5300_dcs_write(dev, MIPI_DCS_SET_DISPLAY_ON, cmd, 0);
+	if (ret < 0) {
+		return ret;
+	}
 
 	cmd[0] = 0x02;
 	ret = co5300_dcs_write(dev, MIPI_DCS_SET_TEAR_ON, cmd, 1);
+	if (ret < 0) {
+		return ret;
+	}
 
 	data->xstart = 0;
 	data->width = DT_INST_PROP_OR(0, width, 0);
@@ -447,6 +505,9 @@ static int co5300_configure(const struct device *dev)
 	cmd[2] = (config->x_offset + data->width - 1) >> 8U;
 	cmd[3] = (config->x_offset + data->width - 1) & 0xFFU;
 	ret = co5300_dcs_write(dev, MIPI_DCS_SET_COLUMN_ADDRESS, cmd, 4);
+	if (ret < 0) {
+		return ret;
+	}
 
 	data->ystart = 0;
 	data->height = DT_INST_PROP_OR(0, height, 0);
@@ -456,6 +517,9 @@ static int co5300_configure(const struct device *dev)
 	cmd[2] = (config->y_offset + data->height - 1) >> 8U;
 	cmd[3] = (config->y_offset + data->height - 1) & 0xFFU;
 	ret = co5300_dcs_write(dev, MIPI_DCS_SET_PAGE_ADDRESS, cmd, 4);
+	if (ret < 0) {
+		return ret;
+	}
 
 	return 0;
 }
