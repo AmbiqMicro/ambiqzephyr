@@ -424,6 +424,7 @@ int bt_ipc_setup(const struct device *dev, const struct bt_hci_setup_params *par
 	if (buf != NULL) {
 		ret = bt_hci_send(dev, buf);
 		if (ret != 0) {
+			net_buf_unref(buf);
 			return ret;
 		}
 	} else {
@@ -438,6 +439,7 @@ int bt_ipc_setup(const struct device *dev, const struct bt_hci_setup_params *par
 
 	ret = bt_hci_send(dev, buf);
 	if (ret != 0) {
+		net_buf_unref(buf);
 		return ret;
 	}
 
