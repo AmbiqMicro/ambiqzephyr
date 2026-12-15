@@ -2,7 +2,37 @@
  * Copyright (c) 2026, Ambiq Micro Inc. <www.ambiq.com>
  *
  * SPDX-License-Identifier: Apache-2.0
+ *
+ * pm_peripheral_demo overlay for apollo510L_eb.
+ *
+ * CONFIG_SOC_AMBIQ_APOLLO5X_BLE_LP retains upper 0.75 MiB SSRAM and DTCM128K.
+ * Remap application / IPC RAM into that window (same as apollo510dL_evb).
+ * Keep board default stimer on XTAL_32KHZ (clk-source 3) so
+ * SYS_CLOCK_HW_CYCLES_PER_SEC=32768 stays correct — same as apollo510dL_evb.
+ *
+ * Console: UART0 on GPIO 92 TX / 93 RX (AmbiqSuite COM_UART → J-Link VCOM).
  */
+
+&dtcm {
+	reg = <0x20000000 0x20000>;
+};
+
+/delete-node/ &sram0;
+
+/ {
+	sram: sram0: memory@20184000 {
+		compatible = "mmio-sram";
+		reg = <0x20184000 0x74000>;
+	};
+};
+
+&sram_no_cache {
+	reg = <0x20180000 0x4000>;
+};
+
+&sram_ipc {
+	reg = <0x20180000 0x3000>;
+};
 
 &cpu0 {
 	cpu-power-states = <&stop0 &stop1 &stop2>;
@@ -37,6 +67,46 @@
 /* Enable hardware CC312 AES accelerator */
 &cc312_aes {
 	status = "okay";
+};
+
+/* Drop unused blocks so pads / drivers do not fight BLE LP bring-up. */
+&itm {
+	status = "disabled";
+	/delete-property/ pinctrl-0;
+	/delete-property/ pinctrl-names;
+};
+
+&wdt0 {
+	status = "disabled";
+};
+
+&usb {
+	status = "disabled";
+};
+
+&mspi0 {
+	status = "disabled";
+
+	aps25616n: aps_z8@0 {
+		status = "disabled";
+	};
+};
+
+&sdio0 {
+	status = "disabled";
+
+	mmc {
+		status = "disabled";
+	};
+};
+
+&sdio1 {
+	status = "disabled";
+};
+
+&uart0 {
+	status = "okay";
+	current-speed = <115200>;
 };
 
 /* apollo510L_eb has spi5 enabled in board DTS; add alias for the demo.
