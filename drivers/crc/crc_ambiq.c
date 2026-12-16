@@ -160,6 +160,12 @@ static int crc_ambiq_update(const struct device *dev, struct crc_ctx *ctx, const
 
 	addr = (uint32_t)buffer;
 
+	if ((DTCM_END + 1U < SSRAM_BASEADDR) && (addr < SSRAM_BASEADDR) &&
+	    (addr + (uint32_t)bufsize - 1U > DTCM_END)) {
+		crc_ambiq_release(dev, ctx);
+		return -EINVAL;
+	}
+
 	/*
 	 * The SECURITY CRC engine uses DMA which bypasses the CPU data cache.
 	 * The DMA source buffer must be 32-byte (cache line) aligned to
