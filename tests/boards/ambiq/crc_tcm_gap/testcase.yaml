@@ -1,0 +1,15 @@
+# Copyright (c) 2026 Ambiq Micro, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+tests:
+  boards.ambiq.crc_tcm_gap:
+    tags:
+      - ambiq
+      - crc
+    harness: ztest
+    platform_allow:
+      - apollo330mP_evb
+      - apollo510dL_evb
+      - apollo510_evb
+    integration_platforms:
+      - apollo330mP_evb
